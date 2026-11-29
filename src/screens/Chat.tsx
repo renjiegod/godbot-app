@@ -25,6 +25,7 @@ import { ActionRow, DelegatedProgressRow, Dock } from './chat/dock.tsx'
 import { Composer, type Photo } from './chat/composer.tsx'
 import { BotDeliveries } from './chat/bot-deliveries.tsx'
 import { BotGoalCard } from './chat/bot-goal.tsx'
+import { AutomationPanel } from './automation.tsx'
 import { Actions, Item, keysOf, PhotoViewer, PhotoViewerCtx, type ChatItem, type FileRef, type ImageRef } from './chat/items.tsx'
 import { ToolGroupCard } from './chat/tool-card.tsx'
 import { MemberWorkSheet } from './chat/member-work.tsx'
@@ -553,6 +554,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
 
   const empty = page !== null && rows.length === 0
   const failover = bot?.failoverHistory?.find(row => row.sessionId === sessionId)
+  const scheduleSession = boardPart ?? bot?.sessionId ?? room?.sessionId ?? page?.sessionId ?? id
   return (
     <PhotoViewerCtx.Provider value={setPhotos}>
     <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={KEYBOARD_GAP - insets.bottom} style={[styles.screen, { backgroundColor: p.main }]}>
@@ -627,6 +629,8 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
         botId={bot.id} sessionId={sessionId} goal={botGoal} waitReason={goalWaitReason} canWrite={canWriteGoal}
         open={goalPanel === chatKey} onOpen={() => setGoalPanel(chatKey)} onClose={() => setGoalPanel(null)}
         refresh={() => refreshTeam?.()} call={call} p={p} /> : null}
+      {id && !gone ? <AutomationPanel key={`schedules:${chatKey}:${scheduleSession}`} navigation={navigation}
+        conversation={{ id, sessionId: scheduleSession, readOnly: sessionReadOnly }} /> : null}
       <Dock question={question} sessionId={sessionId} approvals={approvals} secrets={secrets} connectorRequests={connectorRequests} botName={bot?.name} onOpenConnector={connectorId => { if (connectorCanConnectOnMobile(connectorId)) navigation.navigate('Settings', { screen: 'Connectors', params: { focusId: connectorId }, initial: false }) }} btw={btw} handoff={browserHold} view={team?.views?.[sessionId]} call={call} p={p} expanded={expandedKey} onExpand={setExpandedKey} />
       {fileError ? <Text style={[type.small, { color: p.danger, textAlign: 'center', marginBottom: 4 }]} accessibilityRole="alert">{fileError}</Text> : null}
       {page !== null && loadError !== null ? <Text style={[type.small, { color: p.danger, textAlign: 'center', marginBottom: 4, marginHorizontal: 16 }]} accessibilityRole="alert">{loadError}</Text> : null}
