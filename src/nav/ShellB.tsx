@@ -10,12 +10,13 @@ import * as SecureStore from 'expo-secure-store'
 import { onPrefsChange, readPrefs } from '../store.ts'
 import { Drawer, useDrawer } from './Drawer.tsx'
 import { ComputersCtx } from './computers.ts'
+import { AppUpdateProvider, useAppUpdate } from '../team/app-update-context.tsx'
 import { DEMO, useTeam } from '../team/context.tsx'
 import { ErrorBoundary } from '../ui/error-boundary.tsx'
 import { hostText, t } from '../ui/i18n.ts'
 import { shadow, type as typeScale, useTheme } from '../ui/tokens.ts'
 import { Avatar, RoomAvatar } from '../ui/marks.tsx'
-import { ChevronRightIcon, ClockIcon, FolderIcon, GearIcon, PlusIcon, SearchIcon, SidebarIcon, SideIcon } from '../ui/icons.tsx'
+import { ArrowDownIcon, ChevronRightIcon, ClockIcon, FolderIcon, GearIcon, PlusIcon, SearchIcon, SidebarIcon, SideIcon } from '../ui/icons.tsx'
 import { ChatView, prefetchChat } from '../screens/Chat.tsx'
 import { chatLayout } from '../screens/chat/layout.ts'
 import { SessionsButton, SessionSheet, useSessionsAvailable } from '../screens/chat/sessions.tsx'
@@ -41,6 +42,26 @@ import { SidebarMenu, type SidebarMenuView } from './sidebar-menu.tsx'
 import { lastChatKey, lastChatOf, primaryBot, type RosterEntry, type RosterSection } from './sidebar-roster.ts'
 
 const Stack = createNativeStackNavigator()
+
+function AppUpgradeNotice({ onPress }: { onPress: () => void }) {
+  const { p } = useTheme()
+  const { result } = useAppUpdate()
+  if (result.status !== 'newer') return null
+  const title = t('Godbot {version} for Android is available', { version: result.manifest.versionName })
+  const preview = result.manifest.notes?.trim().split('\n', 1)[0]
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress}
+      accessibilityLabel={preview ? `${title}. ${preview}` : title}
+      style={({ pressed }) => [styles.upgradeNotice, { backgroundColor: pressed ? p.hover : p.conversationUser, borderColor: p.accent }]}>
+      <ArrowDownIcon size={18} color={p.accent} />
+      <View style={{ flex: 1 }}>
+        <Text style={[typeScale.rowPreview, { color: p.ink, fontWeight: '600' }]}>{title}</Text>
+        {preview ? <Text style={[typeScale.small, { color: p.ink2 }]} numberOfLines={2}>{preview}</Text> : null}
+      </View>
+      <ChevronRightIcon size={16} />
+    </Pressable>
+  )
+}
 
 function DrawerContent() {
   const computers = useContext(ComputersCtx)
@@ -106,6 +127,7 @@ function DrawerContent() {
           <PlusIcon size={16} color={p.ink2} />
         </Pressable>
       </View>
+      <AppUpgradeNotice onPress={() => openScreen('Settings', { screen: 'About', initial: false })} />
       {searching ? (
         <View style={[styles.search, { backgroundColor: p.hover }]}>
           <SearchIcon size={15} color={p.ink3} />
@@ -482,12 +504,15 @@ export default function ShellB() {
     return navigation.addListener('state', update)
   }, [navigation])
   if (saved === undefined) return <View style={{ flex: 1, backgroundColor: p.main }} />
+  const server = DEMO ? undefined : computer?.server
   return (
-    <Drawer width={width} content={<DrawerContent />} edgeEnabled={top === 'Chat'}>
-      <ErrorBoundary>
-        <Inner initial={saved} />
-      </ErrorBoundary>
-    </Drawer>
+    <AppUpdateProvider key={server} server={server}>
+      <Drawer width={width} content={<DrawerContent />} edgeEnabled={top === 'Chat'}>
+        <ErrorBoundary>
+          <Inner initial={saved} />
+        </ErrorBoundary>
+      </Drawer>
+    </AppUpdateProvider>
   )
 }
 
@@ -506,6 +531,7 @@ const styles = StyleSheet.create({
   hostDot: { width: 6, height: 6, borderRadius: 3 },
   brand: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0, gap: 5 },
   drawerHead: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingBottom: 5 },
+  upgradeNotice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, marginHorizontal: 12, marginVertical: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 14, marginBottom: 8, borderRadius: 10, paddingHorizontal: 10, height: 36 },
   pill: { flexDirection: 'row', alignItems: 'center', height: 40, borderRadius: 20, paddingHorizontal: 14, borderWidth: 0.5, maxWidth: '100%', ...shadow(1) },

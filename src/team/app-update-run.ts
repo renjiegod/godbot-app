@@ -27,12 +27,12 @@ function setActiveInstall(install: AppUpdateInstall | null): void {
 export const currentVersionCode = (): number => Number(Constants.expoConfig?.android?.versionCode ?? 0)
 export const currentVersionName = (): string => String(Constants.expoConfig?.version ?? '')
 
-export async function checkAppUpdate(server: string): Promise<{ manifest: AppManifest; newer: boolean }> {
+export async function checkAppUpdate(server: string, signal: AbortSignal): Promise<{ manifest: AppManifest; newer: boolean }> {
   const url = manifestUrl(server)
   if (url === null) throw new Error(t('This Server address has no update page.'))
   let response: Response
   try {
-    response = await fetch(url, { headers: { accept: 'application/json' } })
+    response = await fetch(url, { headers: { accept: 'application/json' }, signal })
   } catch {
     throw new Error(t('Could not reach the Server to check for updates.'))
   }
