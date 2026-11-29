@@ -321,7 +321,9 @@ export function DelegatedProgressRow({ work, p, onOpenTools }: { work: Delegated
   </View>
 }
 
-export function ActionRow({ bot, doing, note, p, dark, conversation, onPress }: { bot: Bot; doing: string; note?: string; p: Palette; dark: boolean; conversation: boolean; onPress?: () => void }) {
+// `note` says more beside the phrase (what background work runs, or that a reply comes);
+// `actionLabel` names what a press opens, a member's work process by default.
+export function ActionRow({ bot, doing, note, p, dark, conversation, onPress, actionLabel, testID = 'member-work-capsule' }: { bot: Bot; doing: string; note?: string; p: Palette; dark: boolean; conversation: boolean; onPress?: () => void; actionLabel?: string; testID?: string }) {
   const reduced = useReducedMotion()
   const shimmer = useSharedValue(0.35)
   useEffect(() => {
@@ -332,12 +334,12 @@ export function ActionRow({ bot, doing, note, p, dark, conversation, onPress }: 
   const inner = <>
     <Avatar bot={bot} dark={dark} size={conversation ? 24 : 28} ring={p.main} working />
     <Animated.Text style={[conversation ? type.small : type.rowPreview, { color: p.ink2, marginLeft: 8, flex: 1 }, style]} numberOfLines={1}>{doing}…</Animated.Text>
-    {note !== undefined ? <Text style={[type.small, { color: p.ink3, marginLeft: 8 }]} numberOfLines={1}>{note}</Text> : null}
+    {note !== undefined ? <Text style={[type.small, { color: p.ink3, marginLeft: 8, flexShrink: 1, maxWidth: '60%' }]} numberOfLines={1}>{note}</Text> : null}
     {onPress !== undefined ? <ChevronRightIcon size={16} color={p.ink3} /> : null}
   </>
   const frame = [styles.action, conversation && [styles.conversationAction, { borderTopColor: p.line }]]
   const row = onPress !== undefined
-    ? <Pressable testID="member-work-capsule" accessibilityRole="button" accessibilityLabel={`${doing} · ${t('View process')}`} onPress={onPress}
+    ? <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={[doing, note, actionLabel ?? t('View process')].filter(Boolean).join(' · ')} onPress={onPress}
         style={({ pressed }) => [...frame, pressed && { backgroundColor: p.hover }]}>{inner}</Pressable>
     : <View style={frame}>{inner}</View>
   return conversation ? <View style={styles.conversationActionFrame}>{row}</View> : row
