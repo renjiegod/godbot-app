@@ -7,6 +7,7 @@ import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, Pre
 import Animated, { useReducedMotion, useAnimatedStyle, withRepeat, withTiming, withSpring, useSharedValue, withSequence } from 'react-native-reanimated'
 import { useEffect } from 'react'
 import type { Approval, ConnectorRequest, DelegatedWork, Question, ShownView } from '../../connection.ts'
+import type { CardOrigin } from '../../team/bot-sessions.ts'
 import { connectorCanConnectOnMobile } from '../../team/connectors.ts'
 import { messageClock, t } from '../../ui/i18n.ts'
 import { delegatedProgressLabels } from '../../../godbot/shared/delegated-progress.js'
@@ -42,9 +43,11 @@ function AccordionCard({ title, dot, expanded, onToggle, p, children }: { title:
   )
 }
 
-export function Dock({ question, sessionId, approvals, secrets = [], connectorRequests = [], botName, onOpenConnector, btw = [], handoff, onViewBrowser, view, call, p, maxHeight, expanded, onExpand }: {
+export function Dock({ question, sessionId, approvals, secrets = [], connectorRequests = [], botName, onOpenConnector, originOf, onOpenConversation, btw = [], handoff, onViewBrowser, view, call, p, maxHeight, expanded, onExpand }: {
   view?: ShownView
   secrets?: SecretRequest[]; connectorRequests?: ConnectorRequest[]; botName?: string; onOpenConnector?: (connectorId: string) => void
+  /** Where a key or connector card was asked, when another conversation asked it. */
+  originOf?: (askedIn: string | undefined) => CardOrigin | undefined; onOpenConversation?: (head: string) => void
   btw?: BtwCardData[]; handoff?: HandoffData; onViewBrowser?: () => void
   maxHeight?: number; expanded: string | null; onExpand: (key: string | null) => void
   question?: Question; sessionId: string; approvals: Approval[]; call: Call; p: Palette
@@ -55,14 +58,20 @@ export function Dock({ question, sessionId, approvals, secrets = [], connectorRe
   const cards: CardEntry[] = []
   for (const approval of approvals) cards.push({ key: `approval-${approval.id}`, title: approval.tool ?? t('Approval'), needs: true, order: 0, body: <ApprovalCard approval={approval} call={call} p={p} bare /> })
   if (question !== undefined) cards.push({ key: 'question', title: question.question ?? t('Question'), needs: true, order: 1, body: <QuestionCard question={question} sessionId={sessionId} call={call} p={p} bare /> })
-  for (const secret of secrets) cards.push({ key: `secret-${secret.id}`, title: secret.kind === 'allow' ? t('Allow a secret') : (secret.name ? t('{name} needs a key', { name: secret.name }) : t('A secret is needed')), needs: true, order: 2, body: <SecretCard secret={secret} call={call} p={p} bare /> })
+  // A key or connector card waits in whichever conversation of the Bot is open; its
+  // answer goes back to the one that asked, which the card names when it is another.
+  const asked = (askedIn: string | undefined, body: React.ReactNode) => {
+    const origin = originOf?.(askedIn)
+    return origin === undefined ? body : <View>{<CardOriginLine origin={origin} onOpen={onOpenConversation} p={p} />}{body}</View>
+  }
+  for (const secret of secrets) cards.push({ key: `secret-${secret.id}`, title: secret.kind === 'allow' ? t('Allow a secret') : (secret.name ? t('{name} needs a key', { name: secret.name }) : t('A secret is needed')), needs: true, order: 2, body: asked(secret.sessionId, <SecretCard secret={secret} call={call} p={p} bare />) })
   for (const request of connectorRequests) {
     cards.push({
       key: `connector-${request.id}`,
       title: t('{bot} needs {name}', { bot: botName || t('the Bot'), name: request.name || request.connectorId }),
       needs: true,
       order: 2,
-      body: <ConnectorRequestCard request={request} onConnect={onOpenConnector} call={call} p={p} bare />,
+      body: asked(request.sessionId, <ConnectorRequestCard request={request} onConnect={onOpenConnector} call={call} p={p} bare />),
     })
   }
   if (handoff !== undefined) cards.push({ key: 'handoff', title: t('Browser handoff'), needs: true, order: 3, body: <HandoffCard handoff={handoff} botId={sessionId.split(':')[0]} onView={onViewBrowser} call={call} p={p} bare /> })
@@ -164,7 +173,22 @@ export function ApprovalCard({ approval, call, p , bare = false }: { approval: A
 
 // "X is doing…" while a Bot works: 28px avatar + shimmering text (off under
 // reduced motion).
-export interface SecretRequest { id: string; name?: string; kind?: string; status?: string; scope?: string | string[] }
+export interface SecretRequest { id: string; name?: string; kind?: string; status?: string; scope?: string | string[]; sessionId?: string }
+
+// Which conversation asked for a docked card, with a way there; a closed one only says so.
+export function CardOriginLine({ origin, onOpen, p }: { origin: CardOrigin; onOpen?: (head: string) => void; p: Palette }) {
+  if ('closed' in origin) return <Text testID="card-origin" style={[typeScale.small, { color: p.ink2, marginBottom: 8 }]}>{t('Asked in a closed conversation')}</Text>
+  return (
+    <View testID="card-origin" style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+      <Text style={[typeScale.small, { color: p.ink2, flexShrink: 1 }]} numberOfLines={1}>{t('Asked in “{conversation}”', { conversation: origin.title })}</Text>
+      {onOpen !== undefined ? (
+        <Pressable testID="card-origin-open" accessibilityRole="button" hitSlop={8} onPress={() => onOpen(origin.head)} style={{ marginLeft: 8 }}>
+          <Text style={[typeScale.small, { color: p.accent, fontWeight: '600' }]}>{t('Open')}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  )
+}
 
 export function SecretCard({ secret, call, p , bare = false }: { secret: SecretRequest; call: Call; p: Palette; bare?: boolean }) {
   const [value, setValue] = useState('')

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Bot, TeamState } from '../connection.ts'
 import { hostText, setLang, t } from '../ui/i18n.ts'
-import { backgroundRunning, botSessions, conversationOfPart, elsewhere, parallelSessions, partWork, sessionLabel, sessionMeta, switchable, unknownEndpoint, worksInBackground } from './bot-sessions.ts'
+import { backgroundRunning, botSessions, cardOrigin, conversationOfPart, elsewhere, parallelSessions, partWork, sessionLabel, sessionMeta, switchable, unknownEndpoint, worksInBackground } from './bot-sessions.ts'
 
 setLang('en')
 
@@ -207,4 +207,28 @@ test('a part whose turn ended while its background work goes on runs in the back
   // A host that sends no turns: p4 may run a turn, so only the part beside it counts.
   assert.equal(worksInBackground({ ...state, work: { bots: {} } }, 'p4'), false)
   assert.equal(backgroundRunning(bot, { ...state, work: { bots: {} } }), 1)
+})
+
+// The report: a background conversation (bg1, moved on to bg2) asked for a key while the
+// user read another one (cur). The card waits in whichever conversation is open, so it
+// names the one that asked and opens it there; the asking one shows it with no word.
+test('a docked card names the conversation that asked for it, unless that one is open', () => {
+  const asking = {
+    id: 'bot', name: 'Claude', sessionId: 'cur', parts: ['old'], partOrder: ['old', 'cur', 'bg1', 'bg2'],
+    openParts: [{ sessionId: 'bg2', parts: ['bg1'] }],
+    conversations: [
+      { id: 'cur', head: 'cur', parts: ['cur'], current: true },
+      { id: 'bg1', head: 'bg2', parts: ['bg1', 'bg2'], background: true },
+      { id: 'old', head: 'old', parts: ['old'] },
+    ],
+  } as unknown as Bot
+  const team = { partTitles: { bg1: 'GB-95 local release' }, newSessions: {} } as unknown as TeamState
+  assert.deepEqual(cardOrigin(asking, team, 'bg1', 'cur'), { head: 'bg2', title: 'GB-95 local release' }, 'an earlier part names its conversation, opened at its head')
+  assert.deepEqual(cardOrigin(asking, team, 'bg2', 'cur'), { head: 'bg2', title: 'GB-95 local release' })
+  assert.equal(cardOrigin(asking, team, 'bg1', 'bg2'), undefined, 'open in the conversation that asked')
+  assert.equal(cardOrigin(asking, team, 'cur', 'cur'), undefined)
+  assert.deepEqual(cardOrigin(asking, team, 'old', 'cur'), { closed: true }, 'a closed conversation cannot be opened from the card')
+  assert.deepEqual(cardOrigin(asking, team, 'gone', 'cur'), { closed: true })
+  assert.equal(cardOrigin(asking, team, undefined, 'cur'), undefined, 'a card kept before cards named their part')
+  assert.equal(cardOrigin({ ...asking, conversations: undefined } as Bot, team, 'bg1', 'cur'), undefined, 'a host that groups no conversations')
 })

@@ -132,6 +132,8 @@ export interface SecretRequest {
   name?: string
   scope?: string | string[]
   status?: string
+  /** The part of the Bot's chat that asked. */
+  sessionId?: string
 }
 
 export interface ConnectorRequest {
