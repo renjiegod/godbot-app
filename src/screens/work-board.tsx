@@ -17,6 +17,7 @@ import { useTeam } from '../team/context.tsx'
 import type { WorkConversationRef as Ref } from '../team/work-board-link.ts'
 import { SheetHeader } from '../nav/sheet.tsx'
 import { hostText, t } from '../ui/i18n.ts'
+import { commentText } from '../../godbot/shared/work-board-discussion-format.js'
 import { GearIcon, SearchIcon } from '../ui/icons.tsx'
 import { radius, shadow, useTheme, type as typeScale } from '../ui/tokens.ts'
 import {
@@ -1143,7 +1144,7 @@ function BoardContent({ route, navigation }: any) {
                       openExecution={original} openRun={managementSupported.current ? runPanel : undefined} quote={quote}
                       openComment={commentId => openComment(item.id, commentId)}
                       createSubtask={managementSupported.current ? entry => start('create', undefined, undefined, {
-                        parent: item.id, commentId: entry.id, title: entry.body.split('\n')[0].slice(0, 110),
+                        parent: item.id, commentId: entry.id, title: commentText(entry, hostText).split('\n')[0].slice(0, 110),
                       }) : undefined}
                       history={history} filter={activity.filter} order={activity.order}
                       renderNote={note => <HistoryNote entry={note as HistoryEntry} bots={team?.bots ?? []} catalog={board?.catalog} openExecution={original} />}
