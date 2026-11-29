@@ -179,6 +179,20 @@ export interface DelegatedWork {
 }
 export interface DelegatedToolsRef { botId: string; sessionId: string; turn: number }
 
+/** One task of a chat part's background work, as the host lists it in `work.background`
+ * (godbot/shared/background-tasks.js names and summarizes it). `output`: the host reads
+ * the end of its output (`background-output`); `stop`: it stops the task (`background-stop`). */
+export interface BackgroundTask {
+  id: string
+  kind: string
+  title: string
+  since?: number
+  command?: string
+  agent?: string
+  output?: boolean
+  stop?: boolean
+}
+
 export interface TeamState {
   revision: number
   unchanged?: boolean
@@ -229,6 +243,8 @@ export interface TeamState {
     waiting?: Record<string, { bots?: string[]; rooms?: string[] }>
     turns?: Record<string, number>
     delegated?: Record<string, DelegatedWork>
+    // Per part, its background work task by task, whether a turn runs there or not.
+    background?: Record<string, BackgroundTask[]>
   }
   activity?: Record<string, { tool?: string; said?: string; note?: string; target?: string; switching?: boolean }>
   exchangeTurns?: Record<string, number[]>

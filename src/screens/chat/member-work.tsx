@@ -76,7 +76,7 @@ function useTurnProcess(call: Call, botId: string | undefined, target: { session
 }
 
 // The clock while a turn runs.
-function useNow(on: boolean) {
+export function useNow(on: boolean) {
   const reduced = useReducedMotion()
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -95,7 +95,7 @@ export function MemberWorkSheet({ open, onClose, onSwitch }: { open: MemberWorkO
   </ProcessSheet>
 }
 
-function ProcessSheet({ title, visible, onClose, children }: { title: string; visible: boolean; onClose: () => void; children: ReactNode }) {
+export function ProcessSheet({ title, visible, onClose, children }: { title: string; visible: boolean; onClose: () => void; children: ReactNode }) {
   const { p } = useTheme()
   const insets = useSafeAreaInsets()
   return (

@@ -29,6 +29,9 @@ import { AutomationPanel } from './automation.tsx'
 import { Actions, Item, keysOf, PhotoViewer, PhotoViewerCtx, type ChatItem, type FileRef, type ImageRef } from './chat/items.tsx'
 import { ToolGroupCard } from './chat/tool-card.tsx'
 import { DelegatedToolsSheet, MemberWorkSheet } from './chat/member-work.tsx'
+import { BackgroundTasksSheet } from './chat/background-tasks.tsx'
+import { partTasks } from '../team/background-tasks.ts'
+import { backgroundSummary } from '../../godbot/shared/background-tasks.js'
 import { processEntries, workAt, type LineWork, type MemberWorkOpen } from '../team/member-work.ts'
 import { groupToolRows, type ChatRow } from './chat/tool-groups.ts'
 import { chatLayout, CONVERSATION_INSET, CONVERSATION_WIDTH, type ChatLayout } from './chat/layout.ts'
@@ -312,6 +315,10 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   // a DSH subagent): the chat says so until its reply comes, as the session list marks
   // it Running and the team list counts it (bot-sessions.ts worksInBackground).
   const background = bot !== undefined && !running && worksInBackground(team, sessionId)
+  // What that work is, task by task, whether a turn runs or not: the status line names
+  // it and opens the list (chat/background-tasks.tsx). A host that does not list it
+  // leaves the line as it was.
+  const tasks = bot !== undefined ? partTasks(team?.work, sessionId) : []
   const doingBot = bot ?? (roomWork[0] !== undefined ? team?.bots?.find(b => b.id === roomWork[0].botId) : undefined)
   const doingText = doing !== undefined ? workPhrase(activeTool ? { ...doing, tool: activeTool.name, target: activeTool.text } : doing)
     : roomWork[0] !== undefined ? `${doingBot?.name ?? ''} · ${workPhrase(roomWork[0])}` : ''
@@ -338,6 +345,9 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const [toolSheet, setToolSheet] = useState<{ chatKey: string; ref: DelegatedToolsRef } | null>(null)
   const openDelegatedTools = useCallback((ref: DelegatedToolsRef) => setToolSheet({ chatKey, ref }), [chatKey])
   const toolsRef = toolSheet?.chatKey === chatKey ? toolSheet.ref : null
+  // The chat whose background tasks show in a sheet; it closes when the chat changes.
+  const [taskSheet, setTaskSheet] = useState<string | null>(null)
+  const openBackgroundTasks = useCallback(() => setTaskSheet(chatKey), [chatKey])
   const roomIdForWork = room?.id
   const openWork = useCallback((botId: string, at: Partial<LineWork>) => {
     if (roomIdForWork !== undefined) setWorkSheet({ roomId: roomIdForWork, botId, at })
@@ -629,9 +639,15 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       {delegated ? <DelegatedProgressRow work={delegated} p={p}
         onOpenTools={canReadDelegated && delegated.canInspect && sessionId
           ? () => openDelegatedTools({ botId: bot.id, sessionId, turn: delegated.turn }) : undefined} />
-        : running && doingBot ? <ActionRow bot={doingBot} doing={doingText} p={p} dark={dark} conversation={conversation}
-        onPress={memberWork && roomWork[0] !== undefined && workAt(roomWork[0]) !== undefined ? () => openWork(roomWork[0].botId, workAt(roomWork[0]) ?? {}) : undefined} />
-        : background && bot !== undefined ? <ActionRow bot={bot} doing={t('Working in the background')} note={t('Replies when done')} p={p} dark={dark} conversation={conversation} /> : null}
+        : running && doingBot ? (memberWork && roomWork[0] !== undefined && workAt(roomWork[0]) !== undefined
+          ? <ActionRow bot={doingBot} doing={doingText} p={p} dark={dark} conversation={conversation}
+            onPress={() => openWork(roomWork[0].botId, workAt(roomWork[0]) ?? {})} />
+          : <ActionRow bot={doingBot} doing={doingText} p={p} dark={dark} conversation={conversation}
+            note={tasks.length > 0 ? t('{count} background tasks', { count: tasks.length }) : undefined}
+            onPress={tasks.length > 0 ? openBackgroundTasks : undefined} actionLabel={t('View background tasks')} testID="background-tasks-capsule" />)
+        : background && bot !== undefined ? <ActionRow bot={bot} doing={t('Working in the background')} p={p} dark={dark} conversation={conversation}
+          note={tasks.length > 0 ? backgroundSummary(tasks, t) : t('Replies when done')}
+          onPress={tasks.length > 0 ? openBackgroundTasks : undefined} actionLabel={t('View background tasks')} testID="background-tasks-capsule" /> : null}
       {bot && canUseGoals && (canWriteGoal || botGoal) ? <BotGoalCard key={`goal:${chatKey}`}
         botId={bot.id} sessionId={sessionId} goal={botGoal} waitReason={goalWaitReason} canWrite={canWriteGoal}
         open={goalPanel === chatKey} onOpen={() => setGoalPanel(chatKey)} onClose={() => setGoalPanel(null)}
@@ -680,6 +696,8 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       {memberWork ? <MemberWorkSheet open={workSheet} onClose={() => setWorkSheet(null)} onSwitch={setWorkSheet} /> : null}
       {canReadDelegated && toolsRef ? <DelegatedToolsSheet key={JSON.stringify([toolsRef.sessionId, toolsRef.turn])}
         target={toolsRef} onClose={() => setToolSheet(null)} /> : null}
+      {taskSheet === chatKey && bot !== undefined && sessionId ? <BackgroundTasksSheet key={sessionId} sessionId={sessionId}
+        onClose={() => setTaskSheet(null)} /> : null}
     </KeyboardAvoidingView>
     </PhotoViewerCtx.Provider>
   )
