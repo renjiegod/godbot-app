@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import {
-  ReleaseError, VERIFICATION_SCHEMA, checkSignature, describe, exitCode, fingerprint, main, pinnedCertificate, promote, readBadging, readSignature,
+  ReleaseError, SIGNING_ENV, VERIFICATION_SCHEMA, build, checkSignature, checksumLine, describe, exitCode, expectedVersionCode, fingerprint, main, pinnedCertificate, promote, readBadging, readSignature,
 } from './release-apk.mjs'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -246,4 +246,74 @@ test('a download cut short exits 75 so the release tool tries again; a failed ch
   // The release tool reads the usage line to know promote takes --no-download.
   assert.ok(readFileSync(new URL('./release-apk.mjs', import.meta.url), 'utf8').includes('[--before-tag] [--no-download]'))
   rmSync(root, { recursive: true, force: true })
+})
+
+// A checkout of COMMIT for build(): git, the toolchain and Gradle answered by fakes; describe is the real one.
+function buildWorld({ head = COMMIT, status = '', godbotAt = 'b'.repeat(40), env: extraEnv = {}, dirty = false, cert = PIN_HEX } = {}) {
+  const version = '0.1.44'
+  const root = appRoot(version, { dirty })
+  const out = join(mkdtempSync(join(tmpdir(), 'godbot-apk-out-')), 'candidate')
+  const keystore = join(mkdtempSync(join(tmpdir(), 'godbot-key-')), 'release.jks')
+  writeFileSync(keystore, 'not a real keystore')
+  const src = mkdtempSync(join(tmpdir(), 'godbot-src-'))
+  const env = {
+    GODBOT_ANDROID_KEYSTORE: keystore, GODBOT_ANDROID_KEYSTORE_PASSWORD: 'p', GODBOT_ANDROID_KEY_ALIAS: 'godbot', GODBOT_ANDROID_KEY_PASSWORD: 'k',
+    JAVA_HOME: '/jdk', GODBOT_SRC: src, ...extraEnv,
+  }
+  const steps = []
+  const read = (file, args) => {
+    if (file === 'git' && args[0] === '-C') return godbotAt
+    if (file === 'git' && args[0] === 'rev-parse') return head
+    if (file === 'git' && args[0] === 'status') return status
+    throw new Error('unexpected read ' + file + ' ' + args.join(' '))
+  }
+  const apkBytes = Buffer.from('the signed APK ' + version)
+  const run = (file, args, options = {}) => {
+    steps.push([file, ...args].join(' ') + (options.env?.GODBOT_SRC ? ` (GODBOT_SRC=${options.env.GODBOT_SRC === src ? 'given' : 'clone'})` : ''))
+    if (file === './gradlew' && args[0] === 'assembleRelease') {
+      const dir = join(root, 'android/app/build/outputs/apk/release')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'app-release.apk'), apkBytes)
+    }
+    if (file === 'gzip') writeFileSync(args.at(-1) + '.gz', gzipSync(readFileSync(args.at(-1))))
+  }
+  const describeApk = (apk, options) => describe(apk, { ...options, run: fakeRun({ cert, versionName: version, versionCode: expectedVersionCode(version, root) }) })
+  return { root, out, steps, apkBytes, version, args: { commit: COMMIT, out, cwd: root, env, run, read, tools, describeApk, log: () => {} } }
+}
+
+test('build signs the APK of a clean checkout with the release key and names what the draft carries', async () => {
+  const world = buildWorld()
+  const release = await build(world.args)
+  assert.deepEqual(world.steps, [
+    'npm ci --no-audit --no-fund', 'npm run typecheck', 'npm test', 'npm run check:godbot (GODBOT_SRC=given)',
+    'npx expo prebuild --platform android --no-install', './gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a', './gradlew --stop',
+    `gzip -9 -k -n ${join(world.out, 'godbot-0.1.44.apk')}`,
+  ])
+  assert.deepEqual(release.assets, ['godbot-0.1.44.apk', 'godbot-0.1.44.apk.sha256', 'godbot-0.1.44.apk.gz', 'app-metadata.json'])
+  for (const name of release.assets) assert.ok(existsSync(join(world.out, name)), name)
+  assert.equal(release.tag, 'v0.1.44')
+  assert.equal(release.title, 'Godbot for Android 0.1.44')
+  const metadata = JSON.parse(readFileSync(join(world.out, 'app-metadata.json'), 'utf8'))
+  assert.equal(metadata.apk.sha256, sha256(world.apkBytes))
+  assert.equal(metadata.certSha256, PIN)
+  assert.equal(metadata.commit, COMMIT)
+  assert.equal(metadata.built.by, 'godbot-release')
+  assert.equal(readFileSync(join(world.out, 'godbot-0.1.44.apk.sha256'), 'utf8'), checksumLine('godbot-0.1.44.apk', world.apkBytes))
+  assert.deepEqual(JSON.parse(readFileSync(join(world.out, 'release.json'), 'utf8')), release)
+})
+
+test('build never falls back to the debug key, and refuses another commit, local changes or unshared Godbot files', async () => {
+  for (const name of SIGNING_ENV) {
+    await assert.rejects(build(buildWorld({ env: { [name]: '' } }).args), new RegExp(`never the debug key: set ${name}`))
+  }
+  await assert.rejects(build(buildWorld({ env: { GODBOT_ANDROID_KEYSTORE: '/nowhere/release.jks' } }).args), /no keystore at \/nowhere/)
+  await assert.rejects(build(buildWorld({ head: 'c'.repeat(40) }).args), /at c{40}, not a{40}/)
+  await assert.rejects(build(buildWorld({ status: ' M app.json' }).args), /local changes/)
+  await assert.rejects(build(buildWorld({ dirty: true }).args), /uncommitted dsh-godbot changes/)
+  await assert.rejects(build(buildWorld({ godbotAt: 'd'.repeat(40) }).args), /GODBOT_SRC is at d{40}, not the dsh-godbot commit b{40}/)
+  // A build with another key stops at describe, after Gradle, before anything is written for the draft.
+  const other = buildWorld({ cert: DEBUG_HEX })
+  await assert.rejects(build(other.args), /not the release certificate|pinned/)
+  assert.ok(!existsSync(join(other.out, 'release.json')))
+  await assert.rejects(main(['build', '--out', '/tmp/x']), error => error instanceof ReleaseError && /needs --commit/.test(error.message))
 })

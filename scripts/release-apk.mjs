@@ -1,23 +1,31 @@
-// Android release candidates. A published APK is built once, by the release
-// workflow, from an exact commit on main, signed with the release key and staged
-// on a draft GitHub release with app-metadata.json beside it (version,
-// versionCode, signing certificate, SHA-256). The release tool (godbot-server
-// release/) verifies that APK and attaches verification.json. Pushing the version
-// tag publishes the draft only when the tag, the APK bytes and both records
-// agree: nothing is rebuilt, and a published release is never changed. The
-// relay's /app/latest.json is switched to the published APK afterwards.
+// Android release candidates. A published APK is built once, by the release tool
+// (godbot-server release/) running `build` below in a clean checkout of an exact
+// commit on main, signed with the release key from the release machine's
+// keychain, and staged on a draft GitHub release with app-metadata.json beside it
+// (version, versionCode, signing certificate, SHA-256). The release tool verifies
+// that APK and attaches verification.json. After pushing the version tag it runs
+// `promote`, which publishes the draft only when the tag, the APK and both
+// records agree: nothing is rebuilt, and a published release is never changed.
+// The relay's /app/latest.json is switched to the published APK afterwards. No
+// GitHub Actions workflow builds, signs or publishes a release.
 //
+//   node scripts/release-apk.mjs build --commit <sha> --out <dir> [--repo <owner/name>]
 //   node scripts/release-apk.mjs check-signature <apk>
 //   node scripts/release-apk.mjs describe <apk> --commit <sha> [--run-url <url>] [--repo <owner/name>]
 //   node scripts/release-apk.mjs promote --repo <owner/name> --tag <vX.Y.Z> [--dry-run] [--before-tag] [--no-download]
 //
+// build runs in a checkout at <sha> with nothing changed and its dependencies
+// installed, with the release key in GODBOT_ANDROID_KEYSTORE (a file),
+// GODBOT_ANDROID_KEYSTORE_PASSWORD, GODBOT_ANDROID_KEY_ALIAS and
+// GODBOT_ANDROID_KEY_PASSWORD, JAVA_HOME (JDK 17) and ANDROID_HOME. It writes into
+// <dir> everything the draft release carries plus release.json, which names them
+// and the draft's title.
+//
 // promote --no-download checks the APK and its gzip copy by the SHA-256 GitHub
-// records for the stored assets instead of downloading them: for the release
-// tool's check before it pushes the tag, after it downloaded and verified exactly
-// those bytes (its verification.json names the gzip copy's SHA-256 too). The
-// release workflow runs promote with the download. (The release tool looks for
-// "[--before-tag] [--no-download]" in the usage line above to know a commit's
-// promote takes the flag.)
+// records for the stored assets instead of downloading them: verify downloaded
+// and checked exactly those bytes (its verification.json names the gzip copy's
+// SHA-256 too). (The release tool looks for "[--before-tag] [--no-download]" in
+// the usage line above to know a commit's promote takes the flag.)
 //
 // A failed check exits 1. A command that could not finish for another reason,
 // such as GitHub not answering or a download cut short, exits 75 (EX_TEMPFAIL):
@@ -27,7 +35,7 @@
 // ANDROID_SDK_ROOT); apksigner needs Java on PATH.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -195,6 +203,100 @@ export function describe(apk, { commit, runUrl = null, repo = null, root = ROOT,
   }
 }
 
+// The release key comes in these, never from the repository; app.config.js signs with them.
+export const SIGNING_ENV = ['GODBOT_ANDROID_KEYSTORE', 'GODBOT_ANDROID_KEYSTORE_PASSWORD', 'GODBOT_ANDROID_KEY_ALIAS', 'GODBOT_ANDROID_KEY_PASSWORD']
+const DSH_GODBOT = 'https://github.com/renjiegod/dsh-godbot.git'
+
+/** What a release command runs, its output shown as it comes; tests pass their own. */
+const runStep = (file, args, { cwd, env } = {}) => {
+  console.error(`$ ${file} ${args.join(' ')}`)
+  execFileSync(file, args, { cwd, env: env ? { ...process.env, ...env } : process.env, stdio: ['ignore', 'inherit', 'inherit'] })
+}
+const readCommand = (file, args, { cwd } = {}) => execFileSync(file, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+
+/** A line in the format of `sha256sum`, which .sha256 files and `sha256sum -c` use. */
+export const checksumLine = (name, bytes) => `${sha256(bytes)}  ${name}\n`
+
+/**
+ * Build the release APK of `commit` in `cwd`, a checkout at that commit with
+ * nothing changed and its dependencies installed, signed with the release key
+ * named by SIGNING_ENV: type checks and tests, the shared Godbot files checked
+ * against the committed dsh-godbot revision they came from (GODBOT_SRC, a checkout
+ * of it; cloned when unset), Expo prebuild and Gradle. Writes into `out` the APK,
+ * its .sha256, the gzip copy the relay serves, app-metadata.json (describe: the
+ * pinned certificate, a versionCode after the last release of `repo`), and
+ * release.json: the draft release that carries them. Answers release.json.
+ */
+export async function build({ commit, out, repo = null, cwd = ROOT, env = process.env, run = runStep, read = readCommand, tools = null, describeApk = describe, log = message => console.error(message) }) {
+  if (!COMMIT.test(String(commit ?? ''))) fail('build needs --commit with a full 40-character commit SHA')
+  if (!out) fail('build needs --out <dir>')
+  const head = read('git', ['rev-parse', 'HEAD'], { cwd })
+  if (head !== commit) fail(`This checkout is at ${head}, not ${commit}`)
+  if (read('git', ['status', '--porcelain'], { cwd })) fail('This checkout has local changes; a release is built from the commit alone')
+  const missing = SIGNING_ENV.filter(name => !env[name])
+  if (missing.length) fail(`A release is signed with the release key, never the debug key: set ${missing.join(', ')}`)
+  if (!existsSync(env.GODBOT_ANDROID_KEYSTORE)) fail(`There is no keystore at ${env.GODBOT_ANDROID_KEYSTORE}`)
+  if (!env.JAVA_HOME) fail('Set JAVA_HOME to a JDK 17 for Gradle')
+  const sdkTools = tools ?? buildTools(env)
+  const { version } = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'))
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true, mode: 0o700 })
+
+  run('npm', ['ci', '--no-audit', '--no-fund'], { cwd })
+  run('npm', ['run', 'typecheck'], { cwd })
+  run('npm', ['test'], { cwd })
+  // The shared files must be the committed dsh-godbot revision SOURCE.json names.
+  const source = JSON.parse(readFileSync(join(cwd, 'godbot/SOURCE.json'), 'utf8')).godbot
+  if (source?.dirty !== false || !COMMIT.test(String(source?.commit ?? ''))) fail('godbot/ was synced from uncommitted dsh-godbot changes; a release needs a committed source')
+  let godbotSrc = env.GODBOT_SRC
+  let clone = null
+  if (godbotSrc) {
+    const at = read('git', ['-C', godbotSrc, 'rev-parse', 'HEAD'])
+    if (at !== source.commit) fail(`GODBOT_SRC is at ${at}, not the dsh-godbot commit ${source.commit} that godbot/SOURCE.json names`)
+  } else {
+    clone = mkdtempSync(join(tmpdir(), 'godbot-src-'))
+    godbotSrc = join(clone, 'dsh-godbot')
+    run('git', ['clone', '--quiet', '--filter=blob:none', DSH_GODBOT, godbotSrc])
+    run('git', ['-C', godbotSrc, 'checkout', '--quiet', '--detach', source.commit])
+  }
+  try {
+    run('npm', ['run', 'check:godbot'], { cwd, env: { GODBOT_SRC: godbotSrc } })
+  } finally {
+    if (clone) rmSync(clone, { recursive: true, force: true })
+  }
+
+  run('npx', ['expo', 'prebuild', '--platform', 'android', '--no-install'], { cwd })
+  const android = join(cwd, 'android')
+  try {
+    run('./gradlew', ['assembleRelease', '-PreactNativeArchitectures=arm64-v8a'], { cwd: android })
+  } finally {
+    // The daemon would outlive the checkout it built.
+    try { run('./gradlew', ['--stop'], { cwd: android }) } catch { /* not running */ }
+  }
+  const name = apkName(version)
+  const apk = join(out, name)
+  copyFileSync(join(android, 'app/build/outputs/apk/release/app-release.apk'), apk)
+  const metadata = describeApk(apk, { commit, repo, root: cwd, tools: sdkTools })
+  metadata.built = { ...metadata.built, by: 'godbot-release', platform: `${process.platform}-${process.arch}`, node: process.version }
+  writeFileSync(join(out, 'app-metadata.json'), JSON.stringify(metadata, null, 2) + '\n')
+  writeFileSync(apk + '.sha256', checksumLine(name, readFileSync(apk)))
+  // The relay serves this copy with Content-Encoding: gzip to clients that accept it.
+  run('gzip', ['-9', '-k', '-n', apk], { cwd: out })
+  if (!existsSync(apk + '.gz')) fail(`gzip wrote no ${name}.gz`)
+  const release = {
+    tag: metadata.tag,
+    version,
+    title: `Godbot for Android ${version}`,
+    prerelease: version.includes('-'),
+    notes: '',
+    generateNotes: true,
+    assets: [name, name + '.sha256', name + '.gz', 'app-metadata.json'],
+  }
+  writeFileSync(join(out, 'release.json'), JSON.stringify(release, null, 2) + '\n')
+  log(`Built ${name} ${metadata.apk.sha256}, versionCode ${metadata.versionCode}, signed with ${metadata.certSha256}`)
+  return release
+}
+
 /** Problems with a verification.json record for `metadata`; empty when it vouches for the APK. */
 export function verificationProblems(verified, metadata, pin) {
   if (verified?.schema !== VERIFICATION_SCHEMA) return [`verification.json is not a ${VERIFICATION_SCHEMA} record`]
@@ -232,7 +334,7 @@ export async function promote({ repo, tag, dryRun = false, beforeTag = false, do
   const pin = pinnedCertificate(cwd)
   const releases = JSON.parse(gh(['api', `repos/${repo}/releases?per_page=100`]))
   const matching = releases.filter(item => item?.tag_name === tag)
-  if (matching.length === 0) fail(`There is no release candidate for ${tag}: run the release workflow on its commit first`)
+  if (matching.length === 0) fail(`There is no release candidate for ${tag}: build one on its commit first (godbot-release candidate android)`)
   if (matching.length > 1) fail(`${matching.length} releases name ${tag}; delete the stale drafts first`)
   const [release] = matching
   const assetOf = name => release.assets?.find(item => item?.name === name) ?? fail(`The ${tag} release has no ${name}`)
@@ -307,7 +409,7 @@ export const exitCode = error => error instanceof ReleaseError ? 1 : 75
 function options(rest) {
   try {
     return parseArgs({ args: rest, allowPositionals: true, options: {
-      commit: { type: 'string' }, 'run-url': { type: 'string' }, repo: { type: 'string' }, tag: { type: 'string' },
+      commit: { type: 'string' }, 'run-url': { type: 'string' }, repo: { type: 'string' }, tag: { type: 'string' }, out: { type: 'string' },
       'dry-run': { type: 'boolean' }, 'before-tag': { type: 'boolean' }, 'no-download': { type: 'boolean' },
     } })
   } catch (error) {
@@ -321,6 +423,8 @@ export async function main(argv) {
   const print = value => process.stdout.write(JSON.stringify(value, null, 2) + '\n')
   const need = (value, flag) => value ?? fail(`${command} needs ${flag}`)
   switch (command) {
+    case 'build':
+      return print(await build({ commit: need(values.commit, '--commit'), out: resolve(need(values.out, '--out')), repo: values.repo ?? null }))
     case 'check-signature': {
       const apk = need(positionals[0], '<apk>')
       const result = checkSignature(apk)
@@ -334,7 +438,7 @@ export async function main(argv) {
       return print({ ...result, sha256: metadata.apk.sha256, versionCode: metadata.versionCode, commit: metadata.commit })
     }
     default:
-      fail('Use: check-signature | describe | promote (see the top of scripts/release-apk.mjs)')
+      fail('Use: build | check-signature | describe | promote (see the top of scripts/release-apk.mjs)')
   }
 }
 
