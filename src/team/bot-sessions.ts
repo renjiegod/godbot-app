@@ -45,6 +45,26 @@ export function botConversations(bot: Bot): BotConversation[] {
 export const conversationOfPart = (bot: Bot, sessionId: string): BotConversation | undefined =>
   botConversations(bot).find(conversation => conversation.parts.includes(sessionId))
 
+/** Where a docked card was asked: another conversation to open (`head`) and its name, or
+ * one that was closed. */
+export type CardOrigin = { head: string; title: string } | { closed: true }
+
+// Where a card a Bot raised (a key or a connector it asked for) was asked, seen from the
+// conversation on screen (`sessionId`). Such a card waits in whichever conversation of the
+// Bot is open, but its answer goes back to the one that asked (`askedIn`, the part that
+// asked). None when that is the one on screen, or for a card kept before cards named
+// their part. The desktop reads it the same way (bot-sessions.js cardOrigin).
+export function cardOrigin(bot: Bot, team: TeamState | null, askedIn: string | undefined, sessionId: string): CardOrigin | undefined {
+  if (!Array.isArray(bot.conversations) || typeof askedIn !== 'string' || askedIn === '') return undefined
+  const asked = conversationOfPart(bot, askedIn)
+  if (asked !== undefined && asked.id === conversationOfPart(bot, sessionId)?.id) return undefined
+  if (asked === undefined || !(asked.current || asked.background)) return { closed: true }
+  const entry = botSessions(bot, team).find(session => session.id === asked.id)
+  const title = entry !== undefined ? sessionLabel(entry, bot, team)
+    : asked.parts.map(part => team?.partTitles?.[part]).find((name): name is string => typeof name === 'string' && name !== '') ?? ''
+  return { head: asked.head, title }
+}
+
 // Every session of a Bot's own chat, one per conversation: the current one, each one
 // going on in the background, and the earlier ones of every chain. A conversation Godbot
 // moved on to a fresh part is one session. Running rows come first, then newest activity
