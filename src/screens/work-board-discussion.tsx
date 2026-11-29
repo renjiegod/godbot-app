@@ -17,7 +17,7 @@ import { useWorkBoardDiscussion } from '../../godbot/shared/work-board-discussio
 import { mirroredHistory } from '../../godbot/shared/work-board-planning.js'
 import {
   commentActivityLabels, commentFileCount, commentFileLimit, commentLength,
-  commentPlan, commentReactions, commentRunLabels, commentModes, quoteRanges,
+  commentPlan, commentReactions, commentRunLabels, commentModes, commentText, quoteRanges,
 } from '../../godbot/shared/work-board-discussion-format.js'
 
 type Bot = { id: string; name: string }
@@ -258,7 +258,7 @@ export function WorkBoardDiscussion({ id, active, disabled: offline, focus, open
         {entry.parent && entry.parentId !== entry.rootId ? muted(entry.parent.deleted
           ? t('Deleted comment')
           : (entry.parent.author ?? t('You')) + ' · ' + entry.parent.excerpt) : null}
-        {entry.body ? <CommentBody body={entry.body} /> : null}
+        {entry.body ? <CommentBody body={commentText(entry, hostText)} /> : null}
         {entry.annotations?.map((note, index) => <View key={index}
           style={{ borderLeftWidth: 2, borderLeftColor: p.accent, paddingLeft: 8 }}>
           {muted(note.quote)}<CommentBody body={note.note} />

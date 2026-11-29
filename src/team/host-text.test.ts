@@ -34,3 +34,21 @@ test('work board messages from the computer read in Chinese on the phone', async
   setLang('en')
   assert.equal(hostText('Waiting for the successor turn.'), 'Waiting for the successor turn.')
 })
+
+test('activity comments the computer files read in Chinese, and posted comments read as written', async () => {
+  const { commentText } = await import('../../godbot/shared/work-board-discussion-format.js')
+  const restart = 'The host restarted. Waiting for an attributable continuation or delivery receipt.'
+  setLang('zh')
+  // A blocker reason the computer writes into a Bot's activity comment.
+  assert.equal(commentText({ activity: 'blocked', body: restart }, hostText), '宿主已重启，正在等待能归到这项工作的续跑或投递回执。')
+  // A Bot's own progress and a comment someone posted are shown as written.
+  assert.equal(commentText({ activity: 'progress', body: 'Deployed to staging.' }, hostText), 'Deployed to staging.')
+  assert.equal(commentText({ body: restart }, hostText), restart)
+  setLang('en')
+  assert.equal(commentText({ activity: 'blocked', body: restart }, hostText), restart)
+  // The work item page shows each comment through commentText(), never the raw body.
+  const { readFileSync } = await import('node:fs')
+  const screen = readFileSync(new URL('../screens/work-board-discussion.tsx', import.meta.url), 'utf8')
+  assert.match(screen, /<CommentBody body=\{commentText\(entry, hostText\)\} \/>/)
+  assert.doesNotMatch(screen, /<CommentBody body=\{entry\.body\}/)
+})
