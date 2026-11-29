@@ -9,8 +9,8 @@ import { connectorActionOf, connectorRows, type ConnectorPending, type Connector
 import { capabilityStatusFor, capabilityStatusText, unapprovedCapabilitiesFor } from '../team/capabilities.ts'
 import { useTeam } from '../team/context.tsx'
 import { keyEditable, keyOutside, keyState, type ProviderKey } from '../team/provider-key.ts'
-import type { AppManifest } from '../team/app-update.ts'
-import { checkAppUpdate, currentVersionName, getAppUpdateInstall, installAppUpdate, subscribeAppUpdateInstall, type AppUpdateInstall } from '../team/app-update-run.ts'
+import { useAppUpdate, type AppUpdateCheck } from '../team/app-update-context.tsx'
+import { currentVersionName, getAppUpdateInstall, installAppUpdate, subscribeAppUpdateInstall, type AppUpdateInstall } from '../team/app-update-run.ts'
 import { canInstall, pluginUpdateText, UPDATE_MODES, waitingText, type PluginUpdate, type UpdateMode } from '../team/plugin-update.ts'
 import { debugPush } from '../team/push-receive.ts'
 import { t } from '../ui/i18n.ts'
@@ -822,12 +822,7 @@ export function Updates({ navigation }: any) {
   )
 }
 
-type AppUpdateResult =
-  | { status: 'idle' | 'checking' }
-  | { status: 'current' | 'newer' | 'installing'; manifest: AppManifest }
-  | { status: 'error'; error: string; manifest?: AppManifest }
-
-function appUpdateHint(state: AppUpdateResult | AppUpdateInstall): string | undefined {
+function appUpdateHint(state: AppUpdateCheck | AppUpdateInstall | { status: 'checking' }): string | undefined {
   switch (state.status) {
     case 'idle': return undefined
     case 'checking': return t('Checking…')
@@ -835,7 +830,6 @@ function appUpdateHint(state: AppUpdateResult | AppUpdateInstall): string | unde
     case 'newer': return t('Godbot {version} for Android is available', { version: state.manifest.versionName })
     case 'downloading': return t('Downloading Godbot {version}…', { version: state.manifest.versionName })
     case 'verifying': return t('Checking the download…')
-    case 'installing': return t('Opening the installer…')
     case 'error': return state.error
   }
 }
@@ -875,9 +869,11 @@ export function About({ navigation }: any) {
   // The state carries no versions; the update check knows both.
   const [versions, setVersions] = useState<{ update?: { current?: string }; current?: string; dsh?: { current?: string } | null } | null>(null)
   const [testNote, setTestNote] = useState<string | null>(null)
-  const [appUpdateResult, setAppUpdateResult] = useState<AppUpdateResult>({ status: 'idle' })
+  const { result, checking, check } = useAppUpdate()
+  const [installError, setInstallError] = useState<{ sha256: string; message: string } | null>(null)
   const activeInstall = useSyncExternalStore(subscribeAppUpdateInstall, getAppUpdateInstall)
-  const appUpdate = activeInstall ?? appUpdateResult
+  const appUpdate = activeInstall ?? (checking ? { status: 'checking' as const } : result)
+  const offered = result.status === 'newer' ? result.manifest : undefined
   useEffect(() => {
     void call('update-check').then(v => setVersions(v as typeof versions)).catch(() => {})
   }, [])
@@ -891,21 +887,17 @@ export function About({ navigation }: any) {
       (f: Error) => setTestNote(`${t('The test notification could not be shown')}: ${f?.message ?? String(f)}`))
   }
   const checkApp = () => {
-    if (computer === null) return
-    setAppUpdateResult({ status: 'checking' })
-    void checkAppUpdate(computer.server).then(
-      ({ manifest, newer }) => setAppUpdateResult({ status: newer ? 'newer' : 'current', manifest }),
-      (f: Error) => setAppUpdateResult({ status: 'error', error: f?.message ?? String(f) }),
-    )
+    setInstallError(null)
+    check?.()
   }
-  const installApp = (manifest: AppManifest) => {
-    void installAppUpdate(manifest).then(
-      opened => { if (opened) setAppUpdateResult({ status: 'installing', manifest }) },
-      (f: Error) => setAppUpdateResult({ status: 'error', error: f?.message ?? String(f), manifest }),
-    )
+  const installApp = () => {
+    if (offered === undefined) return
+    setInstallError(null)
+    void installAppUpdate(offered).catch((cause: unknown) => {
+      setInstallError({ sha256: offered.sha256, message: cause instanceof Error ? cause.message : String(cause) })
+    })
   }
-  const busy = appUpdate.status === 'checking' || activeInstall !== null
-  const offered = appUpdate.status === 'newer' || appUpdate.status === 'error' ? appUpdate.manifest : undefined
+  const busy = checking || activeInstall !== null
   return (
     <Screen><Back title={t('About')} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
@@ -918,10 +910,14 @@ export function About({ navigation }: any) {
         {testNote !== null ? <Text style={[typeScale.small, { color: p.ink2, paddingHorizontal: 18, marginTop: 8 }]} accessibilityLabel="test-push-result">{testNote}</Text> : null}
         <Section label={t('Phone app')}>
           <View>
-            <Row label={t('Check for app updates')} hint={appUpdateHint(appUpdate)} onPress={busy ? undefined : checkApp} />
+            <Row label={t('Check for app updates')} hint={appUpdateHint(appUpdate)} onPress={busy || check === undefined ? undefined : checkApp} />
             {appUpdate.status === 'downloading' ? <AppDownloadProgress {...appUpdate} /> : null}
+            {offered?.notes?.trim() ? <Text style={[typeScale.small, styles.appReleaseNotes, { color: p.ink2 }]}>{offered.notes.trim()}</Text> : null}
+            {installError !== null && installError.sha256 === offered?.sha256
+              ? <Text accessibilityRole="alert" style={[typeScale.small, styles.appReleaseNotes, { color: p.danger }]}>{installError.message}</Text>
+              : null}
           </View>
-          {offered !== undefined && !busy ? <Row label={t('Download and install')} hint={offered.notes} onPress={() => installApp(offered)} /> : null}
+          {offered !== undefined && !busy ? <Row label={t('Download and install')} onPress={installApp} /> : null}
         </Section>
         <Section label={t('Licenses')}>
           <Row label="Godbot" hint="github.com/renjiegod/dsh-godbot" onPress={() => void Linking.openURL('https://github.com/renjiegod/dsh-godbot')} />
@@ -938,6 +934,7 @@ const styles = StyleSheet.create({
   card: { marginHorizontal: 14, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', ...shadow(1) },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, minHeight: 50, gap: 10 },
+  appReleaseNotes: { paddingHorizontal: 16, paddingBottom: 10 },
   downloadProgress: { paddingHorizontal: 16, paddingBottom: 12, gap: 6 },
   downloadTrack: { height: 6, borderRadius: radius.pill, overflow: 'hidden' },
   downloadMetrics: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },

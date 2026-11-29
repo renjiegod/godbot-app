@@ -1,5 +1,5 @@
-// End-to-end on an Android emulator: a relay offers an in-app update. About shows
-// progress and speed during a throttled download, then the installer replaces the app.
+// End-to-end on an Android emulator: the drawer discovers an update from the relay.
+// About shows the release notes and download progress before Android installs the APK.
 //
 //   GODBOT_E2E_RELAY_BIN   the godbot-relay binary (required)
 //   GODBOT_E2E_APK         the APK installed first and offered as the update (default: release)
@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
-import { adb, find, install, openUrl, PACKAGE, saveUi, screenshot, scrollTo, shell, sleep, tap, waitFor } from './adb.mjs'
+import { adb, find, install, launch, openUrl, PACKAGE, saveUi, screenshot, scrollTo, shell, sleep, tap, waitFor } from './adb.mjs'
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)))
 const relayBin = process.env.GODBOT_E2E_RELAY_BIN
@@ -87,7 +87,7 @@ async function main() {
   const current = installedVersionCode()
   step('installed', `versionCode ${current}`)
 
-  // The relay serves a newer manifest that points at the throttled APK download.
+  // Start with the installed version so the app has no update to announce.
   const dir = mkdtempSync(join(tmpdir(), 'godbot-update-'))
   const bytes = readFileSync(apk)
   // The worker can keep serving bytes while the main thread waits on adb.
@@ -95,15 +95,18 @@ async function main() {
   const [downloadPort] = await once(downloadWorker, 'message')
   adb(['reverse', `tcp:${downloadPort}`, `tcp:${downloadPort}`])
   const manifest = {
-    versionName: '0.1.1', versionCode: current + 100, url: `http://127.0.0.1:${downloadPort}/update.apk`,
-    sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length, notes: 'E2E update',
+    versionName: '9.9.9', versionCode: current + 100, url: `http://127.0.0.1:${downloadPort}/update.apk`,
+    sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length,
+    notes: 'Improved connection recovery.\nFixed scrolling in long chats.',
   }
-  writeFileSync(join(dir, 'latest.json'), JSON.stringify(manifest))
+  const feed = join(dir, 'latest.json')
+  const publish = versionCode => writeFileSync(feed, JSON.stringify({ ...manifest, versionCode }))
+  publish(current)
   const relay = await startUntil(relayBin, [], { GODBOT_RELAY_HOST: '127.0.0.1', GODBOT_RELAY_PORT: '0', GODBOT_RELAY_APP_DIR: dir },
     /godbot-relay listening on (ws:\/\/\S+\/v1\/link)/, 'godbot-relay')
   const port = /:(\d+)\//.exec(relay)[1]
   adb(['reverse', `tcp:${port}`, `tcp:${port}`])
-  step('relay serving the update', `${relay} → ${manifest.versionName} (${manifest.versionCode})`)
+  step('relay ready', relay)
 
   // Pair with the stand-in computer, so the app knows which relay to ask.
   const pairing = await startUntil(process.execPath, [join(APP, 'e2e', 'fake-host.mjs'), relay], {}, /PAIRING (\S+)/, 'the stand-in computer')
@@ -112,14 +115,37 @@ async function main() {
   await waitFor(nodes => nodes.find(node => node.cls.endsWith('EditText')), 'the team to load', { timeout: 90_000 })
   step('paired')
 
-  // Settings → About → Check for app updates.
-  tap(await waitFor(nodes => find(nodes, 'Open team list', '打开团队列表'), 'the team list button'))
+  const openDrawer = async () => tap(await waitFor(nodes => find(nodes, 'Open team list', '打开团队列表'), 'the team list button'))
+  const notice = nodes => find(nodes.filter(node => node.clickable), /9\.9\.9.*(?:is available|可用)/)
+  await openDrawer()
   tap(await waitFor(nodes => find(nodes, 'Settings', '设置'), 'the Settings button'))
   tap(await scrollTo(nodes => find(nodes, 'About Godbot', '关于 Godbot'), 'About Godbot'))
-  tap(await waitFor(nodes => find(nodes, 'Check for app updates', '检查 App 更新'), 'the update check row'))
-  await waitFor(nodes => find(nodes, /0\.1\.1/), 'the newer version offered', { timeout: 20_000 })
+  await waitFor(nodes => find(nodes, 'Up to date', '已是最新'), 'the app to automatically check after pairing')
+  tap(await waitFor(nodes => find(nodes, 'Back', '返回'), 'back to Settings'))
+  tap(await waitFor(nodes => find(nodes, 'Done', '完成'), 'close Settings'))
+  await openDrawer()
+  const drawer = await waitFor(nodes => find(nodes, 'Settings', '设置') ? nodes : null, 'the team drawer to open')
+  if (notice(drawer)) throw new Error('The drawer announced an APK with the installed version code.')
+  step('no notice for the installed version')
+
+  // Swap the feed while the app is backgrounded. No manual check is used.
+  shell('input keyevent 3')
+  await waitFor(nodes => nodes.length > 0 && !nodes.some(node => node.pkg === PACKAGE), 'the app to enter the background')
+  publish(manifest.versionCode)
+  launch()
+  const drawerOpen = await waitFor(nodes => {
+    if (find(nodes, 'Settings', '设置')) return 'open'
+    if (find(nodes, 'Open team list', '打开团队列表')) return 'closed'
+  }, 'the app to return to the foreground')
+  if (drawerOpen === 'closed') await openDrawer()
+  const updateNotice = await waitFor(notice, 'the automatic update notice', { timeout: 20_000 })
+  if (!updateNotice.desc.includes(manifest.notes.split('\n')[0])) throw new Error('The drawer notice has no release note preview.')
+  screenshot('update-0-drawer')
+  step('update notice shown on foreground', manifest.versionName)
+  tap(updateNotice)
+  await waitFor(nodes => find(nodes, /Fixed scrolling in long chats\./), 'full release notes in About')
   screenshot('update-1-offered')
-  step('update offered', manifest.versionName)
+  step('notice opens About with full notes and the install action', manifest.versionName)
 
   // Download, verify, and open the system installer.
   tap(await waitFor(nodes => find(nodes, 'Download and install', '下载并安装'), 'the install row'))
@@ -145,9 +171,10 @@ async function main() {
     await sleep(1000)
   }
   step('package replaced', `lastUpdateTime ${before} → ${updatedAt()}`)
+  publish(current)
   await sleep(2000)
-  shell(`monkey --pct-syskeys 0 -p ${PACKAGE} -c android.intent.category.LAUNCHER 1`)
-  await waitFor(nodes => nodes.some(node => node.pkg === PACKAGE || node.cls.endsWith('EditText')), 'the app open after the update', { timeout: 30_000 })
+  launch()
+  await waitFor(nodes => nodes.some(node => node.pkg === PACKAGE && node.cls.endsWith('EditText')), 'the saved pairing to reopen after the update', { timeout: 30_000 })
   screenshot('update-3-reopened')
   step('app reopened after the update')
   console.log(JSON.stringify({ ok: true, steps }, null, 2))
