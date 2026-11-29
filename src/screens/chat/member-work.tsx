@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { Approval } from '../../connection.ts'
+import type { Approval, DelegatedToolsRef } from '../../connection.ts'
 import { useTeam } from '../../team/context.tsx'
 import {
   elapsedLabel, memberWorkTarget, otherWorkers, processSegments, shownStatus, workAt,
@@ -38,8 +38,8 @@ interface Reading { key: string; data?: TurnProcess; failed?: boolean }
 
 // The shown turn's process: read once, and again while it runs; one more read when it
 // ends settles its calls' final states.
-function useTurnProcess(call: Call, botId: string | undefined, target: { sessionId: string; turn: number; running: boolean } | null) {
-  const key = botId === undefined || target === null ? '' : JSON.stringify([botId, target.sessionId, target.turn])
+function useTurnProcess(call: Call, botId: string | undefined, target: { sessionId: string; turn: number; running: boolean } | null, scope?: 'delegated') {
+  const key = botId === undefined || target === null ? '' : JSON.stringify([botId, target.sessionId, target.turn, scope])
   const running = target?.running === true
   const [reading, setReading] = useState<Reading>({ key: '' })
   const [retry, setRetry] = useState(0)
@@ -51,7 +51,8 @@ function useTurnProcess(call: Call, botId: string | undefined, target: { session
     const load = async () => {
       const known = rev.current.key === key ? rev.current.rev : undefined
       try {
-        const answer = await call('turn-process', { botId, sessionId: target.sessionId, turn: target.turn, ...(known !== undefined ? { knownRev: known } : {}) }) as TurnProcess
+        const answer = await call('turn-process', { botId, sessionId: target.sessionId, turn: target.turn,
+          ...(scope ? { scope } : {}), ...(known !== undefined ? { knownRev: known } : {}) }) as TurnProcess
         if (disposed) return
         // An unchanged turn leaves the view as it is.
         if (answer.unchanged === true) setReading(prev => (prev.key === key && prev.data !== undefined && (prev.data.running !== answer.running || prev.failed === true)
@@ -60,7 +61,7 @@ function useTurnProcess(call: Call, botId: string | undefined, target: { session
           rev.current = { key, rev: answer.rev }
           setReading({ key, data: answer })
         }
-        if (running && answer.running !== false) timer = setTimeout(() => void load(), POLL_MS)
+        if (answer.running && (running || scope === 'delegated')) timer = setTimeout(() => void load(), POLL_MS)
       } catch {
         if (disposed) return
         setReading(prev => ({ key, data: prev.key === key ? prev.data : undefined, failed: true }))
@@ -89,22 +90,67 @@ function useNow(on: boolean) {
 
 export function MemberWorkSheet({ open, onClose, onSwitch }: { open: MemberWorkOpen | null; onClose: () => void; onSwitch: (next: MemberWorkOpen) => void }) {
   const { p } = useTheme()
+  return <ProcessSheet title={t('Work process')} visible={open !== null} onClose={onClose}>
+    {open !== null ? <MemberWork key={`${open.roomId}:${open.botId}`} open={open} onSwitch={onSwitch} onClose={onClose} p={p} /> : null}
+  </ProcessSheet>
+}
+
+function ProcessSheet({ title, visible, onClose, children }: { title: string; visible: boolean; onClose: () => void; children: ReactNode }) {
+  const { p } = useTheme()
   const insets = useSafeAreaInsets()
   return (
-    <Modal visible={open !== null} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={t('Close')} />
       <View style={[styles.sheet, { backgroundColor: p.main, paddingBottom: insets.bottom }]}>
         <View style={[styles.grab, { backgroundColor: p.line2 }]} />
         <View style={styles.titleRow}>
-          <Text style={[typeScale.settingsRow, { color: p.ink, fontWeight: '600', flex: 1 }]} accessibilityRole="header">{t('Work process')}</Text>
+          <Text style={[typeScale.settingsRow, { color: p.ink, fontWeight: '600', flex: 1 }]} accessibilityRole="header">{title}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={onClose} hitSlop={10} style={styles.close}>
             <CloseIcon color={p.ink2} />
           </Pressable>
         </View>
-        {open !== null ? <MemberWork key={`${open.roomId}:${open.botId}`} open={open} onSwitch={onSwitch} onClose={onClose} p={p} /> : null}
+        {children}
       </View>
     </Modal>
   )
+}
+
+export function DelegatedToolsSheet({ target, onClose }: { target: DelegatedToolsRef; onClose: () => void }) {
+  const { call, team } = useTeam()
+  const { p } = useTheme()
+  const running = team?.work?.delegated?.[target.sessionId]?.turn === target.turn
+  const { data, failed, reload } = useTurnProcess(call, target.botId, { ...target, running }, 'delegated')
+  const active = data?.running ?? running
+  const rows = data?.events ?? []
+  const newest = (active ? rows.findLast(row => row.toolId && ['running', 'pending'].includes(row.status ?? '')) : undefined)
+    ?? rows.findLast(row => row.toolId && row.activityKind === 'command')
+    ?? rows.findLast(row => row.toolId)
+  const [expanded, setExpanded] = useState<string | null>()
+  useEffect(() => {
+    if (newest?.toolId) setExpanded(previous => previous === undefined ? newest.toolId : previous)
+  }, [newest?.toolId])
+  const openedId = expanded === undefined ? newest?.toolId : expanded
+  return <ProcessSheet title={t('Tool details')} visible onClose={onClose}>
+    <FlatList testID="delegated-tools-sheet" style={[styles.body, { borderTopColor: p.line }]} contentContainerStyle={styles.bodyContent}
+      data={rows.toReversed()} keyExtractor={(row, index) => row.toolId ?? String(index)} extraData={openedId}
+      ListHeaderComponent={<View style={{ gap: 6, marginBottom: 8 }}>
+        <Text testID="delegated-tools-status" style={[typeScale.small, { color: p.ink2 }]}>
+          {active ? t('Running') : data ? t('This turn has ended') : t('Loading…')}
+        </Text>
+        {failed ? <>
+          <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger }]}>{t('Could not load tool details')}</Text>
+          <Text accessibilityRole="button" style={{ color: p.accent }} onPress={reload}>{t('Retry')}</Text>
+        </> : data && rows.length === 0
+          ? <Text style={[typeScale.small, { color: p.ink2 }]}>{t('No tool calls recorded')}</Text> : null}
+        {data?.omitted ? <Text style={[typeScale.caption, { color: p.ink2 }]}>{t('{count} earlier rows are not shown', { count: data.omitted })}</Text> : null}
+      </View>}
+      renderItem={({ item: row }) => {
+        const item: ChatItem = { kind: 'tool', ...target, toolId: row.toolId, status: shownStatus(row.status, active),
+          name: row.name || t('Tool call'), text: row.text, exitCode: row.exitCode, durationMs: row.durationMs }
+        return <ToolCard item={item} p={p} conversation scope="delegated" open={row.toolId !== undefined && openedId === row.toolId}
+          onToggle={() => setExpanded(openedId === row.toolId ? null : row.toolId)} />
+      }} />
+  </ProcessSheet>
 }
 
 function MemberWork({ open, onSwitch, onClose, p }: { open: MemberWorkOpen; onSwitch: (next: MemberWorkOpen) => void; onClose: () => void; p: Palette }) {

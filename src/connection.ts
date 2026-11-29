@@ -174,8 +174,10 @@ export interface DelegatedWork {
   count: number
   lastActivityAt: number
   tool?: string
+  canInspect?: boolean
   progress?: DeliveryProgress
 }
+export interface DelegatedToolsRef { botId: string; sessionId: string; turn: number }
 
 export interface TeamState {
   revision: number

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
 import { downloadFile } from '../team/file-download.ts'
 import * as Sharing from 'expo-sharing'
-import type { Approval, Bot, Question, Room } from '../connection.ts'
+import type { Approval, Bot, DelegatedToolsRef, Question, Room } from '../connection.ts'
 import { createChatCache, joinChatItems } from '../team/chat-cache.ts'
 import { connectorCanConnectOnMobile } from '../team/connectors.ts'
 import { useTeam } from '../team/context.tsx'
@@ -28,7 +28,7 @@ import { BotGoalCard } from './chat/bot-goal.tsx'
 import { AutomationPanel } from './automation.tsx'
 import { Actions, Item, keysOf, PhotoViewer, PhotoViewerCtx, type ChatItem, type FileRef, type ImageRef } from './chat/items.tsx'
 import { ToolGroupCard } from './chat/tool-card.tsx'
-import { MemberWorkSheet } from './chat/member-work.tsx'
+import { DelegatedToolsSheet, MemberWorkSheet } from './chat/member-work.tsx'
 import { processEntries, workAt, type LineWork, type MemberWorkOpen } from '../team/member-work.ts'
 import { groupToolRows, type ChatRow } from './chat/tool-groups.ts'
 import { chatLayout, CONVERSATION_INSET, CONVERSATION_WIDTH, type ChatLayout } from './chat/layout.ts'
@@ -334,6 +334,10 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const [workSheet, setWorkSheet] = useState<MemberWorkOpen | null>(boardMember ?? null)
   useEffect(() => { setWorkSheet(boardMember ?? null) }, [chatKey, boardMember])
   const memberWork = room !== undefined && hello?.capabilities?.includes('member-work') === true
+  const canReadDelegated = bot !== undefined && !team?.readOnly && hello?.capabilities?.includes('delegated-tool-details') === true
+  const [toolSheet, setToolSheet] = useState<{ chatKey: string; ref: DelegatedToolsRef } | null>(null)
+  const openDelegatedTools = useCallback((ref: DelegatedToolsRef) => setToolSheet({ chatKey, ref }), [chatKey])
+  const toolsRef = toolSheet?.chatKey === chatKey ? toolSheet.ref : null
   const roomIdForWork = room?.id
   const openWork = useCallback((botId: string, at: Partial<LineWork>) => {
     if (roomIdForWork !== undefined) setWorkSheet({ roomId: roomIdForWork, botId, at })
@@ -547,10 +551,11 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
         <Item stamp={row.stamp} author={inRoom && item.botId !== undefined ? botsById.get(item.botId) : undefined} admin={inRoom && item.botId !== undefined && item.botId === admin}
           item={item} p={p} layout={layout} maxWidth={item.kind === 'bot' || item.kind === 'post' ? botMax : userMax} inRoom={inRoom} sessionId={sessionId}
           onLongPress={text=>{setMenuItem(item);setMenuText(text)}} onOpenFile={openFile} onSaveFile={saveFile} onRetry={retry} open={openSteps[row.key]} onToggle={toggleOf(row.key)}
-          onOpenWork={memberWork ? openWork : undefined} showWork={workRows.has(row.key)} onOpenBoardItem={openBoardItem} />
+          onOpenWork={memberWork ? openWork : undefined} showWork={workRows.has(row.key)} onOpenBoardItem={openBoardItem}
+          onOpenDelegatedTools={canReadDelegated ? openDelegatedTools : undefined} />
       </ErrorBoundary>
     )
-  }, [inRoom, botsById, admin, p, layout, conversation, botMax, userMax, sessionId, openFile, saveFile, retry, openSteps, memberWork, openWork, workRows, openBoardItem])
+  }, [inRoom, botsById, admin, p, layout, conversation, botMax, userMax, sessionId, openFile, saveFile, retry, openSteps, memberWork, openWork, workRows, openBoardItem, canReadDelegated, openDelegatedTools])
 
   const empty = page !== null && rows.length === 0
   const failover = bot?.failoverHistory?.find(row => row.sessionId === sessionId)
@@ -621,7 +626,9 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       </View>
       {bot?.blocked !== undefined ? <BlockedCard bot={bot} p={p} /> : null}
       {bot !== undefined ? <ComputerCards bot={bot} p={p} /> : null}
-      {delegated ? <DelegatedProgressRow work={delegated} p={p} />
+      {delegated ? <DelegatedProgressRow work={delegated} p={p}
+        onOpenTools={canReadDelegated && delegated.canInspect && sessionId
+          ? () => openDelegatedTools({ botId: bot.id, sessionId, turn: delegated.turn }) : undefined} />
         : running && doingBot ? <ActionRow bot={doingBot} doing={doingText} p={p} dark={dark} conversation={conversation}
         onPress={memberWork && roomWork[0] !== undefined && workAt(roomWork[0]) !== undefined ? () => openWork(roomWork[0].botId, workAt(roomWork[0]) ?? {}) : undefined} />
         : background && bot !== undefined ? <ActionRow bot={bot} doing={t('Working in the background')} note={t('Replies when done')} p={p} dark={dark} conversation={conversation} /> : null}
@@ -671,6 +678,8 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       </Modal>
       <PhotoViewer open={photos} onClose={() => setPhotos(null)} />
       {memberWork ? <MemberWorkSheet open={workSheet} onClose={() => setWorkSheet(null)} onSwitch={setWorkSheet} /> : null}
+      {canReadDelegated && toolsRef ? <DelegatedToolsSheet key={JSON.stringify([toolsRef.sessionId, toolsRef.turn])}
+        target={toolsRef} onClose={() => setToolSheet(null)} /> : null}
     </KeyboardAvoidingView>
     </PhotoViewerCtx.Provider>
   )
