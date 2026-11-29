@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import {
-  ReleaseError, VERIFICATION_SCHEMA, checkSignature, describe, fingerprint, pinnedCertificate, promote, readBadging, readSignature,
+  ReleaseError, VERIFICATION_SCHEMA, checkSignature, describe, exitCode, fingerprint, main, pinnedCertificate, promote, readBadging, readSignature,
 } from './release-apk.mjs'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -181,5 +181,69 @@ test('promote refuses an unverified APK, a broken gzip copy, a wrong tag and an 
   await assert.rejects(run(candidate(), { tagged: 'c'.repeat(40) }), /points at c{40}/)
   await assert.rejects(run(candidate(), { onMain: false }), /is not on main/)
   await assert.rejects(run(candidate(), {}, [{ id: 9, tag_name: 'v0.1.25', draft: false, assets: [] }]), /v0\.1\.25 is already published/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+// The release tool's verify step downloads the gzip copy, checks it unpacks to the
+// APK and names its SHA-256 in verification.json.
+function withVerifiedGzip(made, version = '0.1.24') {
+  const gzName = `godbot-${version}.apk.gz`
+  const verified = JSON.parse(made.files['verification.json'].toString())
+  verified.gzip = { name: gzName, sha256: sha256(made.files[gzName]) }
+  made.files['verification.json'] = Buffer.from(JSON.stringify(verified))
+  made.release.assets = Object.entries(made.files).map(([name, data], index) => asset(100 + index, name, data))
+  return made
+}
+
+test('promote without the download checks the APK and its gzip copy by the SHA-256 GitHub records', async () => {
+  const root = appRoot('0.1.24')
+  const check = (made, { git = { tagged: '' }, dryRun = true } = {}) => {
+    const fake = fakeGh([made.release], made.files)
+    return { calls: fake.calls, done: promote({ repo: 'r/r', tag: 'v0.1.24', cwd: root, gh: fake.gh, git: fakeGit(git), dryRun, beforeTag: true, download: false, log: () => {} }) }
+  }
+  const fetched = (made, calls) => calls.map(args => /releases\/assets\/(\d+)$/.exec(args.at(-1))?.[1]).filter(Boolean)
+    .map(id => made.release.assets.find(entry => String(entry.id) === id).name).sort()
+
+  const made = withVerifiedGzip(candidate())
+  const before = check(made)
+  assert.equal((await before.done).downloaded, false)
+  assert.deepEqual(fetched(made, before.calls), ['app-metadata.json', 'godbot-0.1.24.apk.sha256', 'verification.json'])
+  // The same check publishes the draft when it is not a dry run.
+  assert.equal((await check(withVerifiedGzip(candidate()), { git: {}, dryRun: false }).done).changed, true)
+
+  // A verification.json from before it named the gzip copy: that copy is downloaded
+  // and unpacked; the APK still is not.
+  const older = candidate()
+  const fallback = check(older)
+  await fallback.done
+  assert.deepEqual(fetched(older, fallback.calls), ['app-metadata.json', 'godbot-0.1.24.apk.gz', 'godbot-0.1.24.apk.sha256', 'verification.json'])
+
+  const edit = (target, name, change) => { target.release.assets = target.release.assets.map(entry => entry.name === name ? change(entry) : entry); return target }
+  await assert.rejects(check(edit(withVerifiedGzip(candidate()), 'godbot-0.1.24.apk', entry => ({ ...entry, digest: 'sha256:' + 'f'.repeat(64) }))).done,
+    /GitHub records sha256:f{64} for godbot-0\.1\.24\.apk, not app-metadata\.json's sha256:/)
+  await assert.rejects(check(edit(withVerifiedGzip(candidate()), 'godbot-0.1.24.apk', ({ digest, ...entry }) => entry)).done, /GitHub records no digest for godbot-0\.1\.24\.apk/)
+  await assert.rejects(check(edit(withVerifiedGzip(candidate()), 'godbot-0.1.24.apk', entry => ({ ...entry, size: entry.size + 1 }))).done, /godbot-0\.1\.24\.apk has \d+ bytes, not \d+/)
+  await assert.rejects(check(edit(withVerifiedGzip(candidate()), 'godbot-0.1.24.apk.gz', entry => ({ ...entry, digest: 'sha256:' + 'e'.repeat(64) }))).done,
+    /GitHub records sha256:e{64} for godbot-0\.1\.24\.apk\.gz, not the sha256:[0-9a-f]{64} verification\.json names/)
+  const stale = withVerifiedGzip(candidate())
+  stale.files['godbot-0.1.24.apk.sha256'] = Buffer.from('f'.repeat(64))
+  await assert.rejects(check(stale).done, /\.sha256 does not state the APK's SHA-256/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('a download cut short exits 75 so the release tool tries again; a failed check or a wrong command exits 1', async () => {
+  const root = appRoot('0.1.24')
+  const made = candidate()
+  const { gh } = fakeGh([made.release], made.files)
+  const apkId = String(made.release.assets.find(entry => entry.name === 'godbot-0.1.24.apk').id)
+  const cut = (args, options) => { if (args.at(-1).endsWith('/releases/assets/' + apkId)) throw new Error('gh: unexpected EOF'); return gh(args, options) }
+  assert.equal(exitCode(await promote({ repo: 'r/r', tag: 'v0.1.24', cwd: root, gh: cut, git: fakeGit(), log: () => {} }).catch(error => error)), 75)
+  assert.equal(exitCode(await promote({ repo: 'r/r', tag: 'v0.1.24', cwd: root, gh, git: fakeGit({ onMain: false }), log: () => {} }).catch(error => error)), 1)
+  const garbled = candidate()
+  garbled.files['app-metadata.json'] = Buffer.from('{')
+  assert.equal(exitCode(await promote({ repo: 'r/r', tag: 'v0.1.24', cwd: root, gh: fakeGh([garbled.release], garbled.files).gh, git: fakeGit(), log: () => {} }).catch(error => error)), 1)
+  await assert.rejects(main(['promote', '--repo', 'r/r', '--no-such-flag']), error => error instanceof ReleaseError && /no-such-flag/.test(error.message))
+  // The release tool reads the usage line to know promote takes --no-download.
+  assert.ok(readFileSync(new URL('./release-apk.mjs', import.meta.url), 'utf8').includes('[--before-tag] [--no-download]'))
   rmSync(root, { recursive: true, force: true })
 })
