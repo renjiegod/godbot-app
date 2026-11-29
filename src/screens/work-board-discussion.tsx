@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import * as Crypto from 'expo-crypto'
@@ -14,6 +14,7 @@ import { radius, shadow, useTheme, type as typeScale } from '../ui/tokens.ts'
 import { BoardField } from './work-board-management.tsx'
 import { Markdown } from './chat/markdown.tsx'
 import { useWorkBoardDiscussion } from '../../godbot/shared/work-board-discussion.js'
+import { mirroredHistory } from '../../godbot/shared/work-board-planning.js'
 import {
   commentActivityLabels, commentFileCount, commentFileLimit, commentLength,
   commentPlan, commentReactions, commentRunLabels, commentModes, quoteRanges,
@@ -65,11 +66,22 @@ const CommentBody = memo(function CommentBody({ body }: { body: string }) {
   return <Markdown text={body} p={p} textColor={p.ink} fontSize={14} lineHeight={21} />
 })
 
-export function WorkBoardDiscussion({ id, active, disabled: offline, focus, openExecution, onScroll, onCompose, openRun, openComment, createSubtask, quote }: {
+type Note = { id: string; at: number }
+const noNotes: Note[] = []
+const at = (value: number | string) => typeof value === 'number' ? value : Date.parse(value) || 0
+
+/**
+ * Comments on a work item. Given `history`, it is the item's activity stream as on the
+ * desktop: host events and edits sit between the comments of the loaded page, `filter`
+ * chooses comments, history or both and `order` which end comes first.
+ */
+export function WorkBoardDiscussion({ id, active, disabled: offline, focus, openExecution, onScroll, onCompose, openRun, openComment, createSubtask, quote,
+  history = noNotes, filter = 'comments', order = 'asc', renderNote }: {
   id: string; active: boolean; disabled: boolean; focus?: string
   openExecution: (ref: WorkConversationRef) => void; onScroll: (offset: number) => void; onCompose: () => void
   openRun?: (runId: string) => void; openComment: (commentId: string) => void
   createSubtask?: (entry: Comment) => void; quote?: string
+  history?: Note[]; filter?: 'all' | 'comments' | 'history'; order?: 'asc' | 'desc'; renderNote?: (note: Note) => ReactNode
 }) {
   const { p, dark } = useTheme()
   const { call, onFeed, online, computer, team } = useTeam()
@@ -310,6 +322,42 @@ export function WorkBoardDiscussion({ id, active, disabled: offline, focus, open
       </View>
     )
   }
+  // History notes show within the time span of the loaded comment page, so the stream stays
+  // in order while older comments are paged in.
+  const page = roots?.entries ?? []
+  const times = page.map(entry => at(entry.createdAt))
+  const lower = roots?.next && times.length ? Math.min(...times) : -Infinity
+  const upper = state.rootBefore && times.length ? Math.max(...times) : Infinity
+  const mirrored = mirroredHistory(page)
+  const notes = filter === 'comments' || !renderNote ? []
+    : history.filter(note => filter === 'history' ? true : note.at >= lower && note.at <= upper && !mirrored(note))
+  const timeline: { at: number; index: number; entry?: Comment; note?: Note }[] = [
+    ...(filter === 'history' ? [] : page.map((entry, index) => ({ at: at(entry.createdAt), index, entry }))),
+    ...notes.map((note, index) => ({ at: note.at, index: index - 1e6, note })),
+  ].sort((a, b) => a.at - b.at || a.index - b.index)
+  if (order === 'desc') timeline.reverse()
+  const threadView = (entry: Comment) => (
+    <View key={entry.id} style={styles.thread} onLayout={event => {
+      const y = event.nativeEvent.layout.y
+      focusAt(entry, y)
+      if (focus && threadOffsets[entry.id] !== y)
+        setThreadOffsets(prior => ({ ...prior, [entry.id]: y }))
+    }}>
+      {comment(entry)}
+      {state.threadId === entry.id ? <View style={[styles.replies, { borderColor: p.line }]}
+        onLayout={event => {
+          const y = event.nativeEvent.layout.y
+          if (focus && threadOffsets[entry.id + '-replies'] !== y)
+            setThreadOffsets(prior => ({ ...prior, [entry.id + '-replies']: y }))
+        }}>
+        <View style={styles.row}>
+          {state.replyBefore ? control(t('Latest replies'), () => state.setReplyBefore(null)) : null}
+          {replies?.next ? control(t('Earlier replies'), () => state.setReplyBefore(replies.next)) : null}
+        </View>
+        {replies?.entries.map(comment)}
+      </View> : null}
+    </View>
+  )
   return (
     <View style={[styles.discussion, !active && { display: 'none' }]}>
       {state.readError || state.writeError || error ? <View accessibilityRole="alert" style={styles.row}>
@@ -317,33 +365,13 @@ export function WorkBoardDiscussion({ id, active, disabled: offline, focus, open
         {control(t('Refresh'), () => { setError(null); void state.load() }, !online)}
       </View> : null}
       {focus && roots && !roots.focusFound ? muted(t('The linked comment is unavailable.')) : null}
-      {!roots ? muted(t('Loading…')) : roots.entries.length === 0 ? muted(t('No comments yet.')) : null}
-      <View style={styles.row}>
+      {!roots ? muted(t('Loading…')) : timeline.length === 0
+        ? muted(t(history === noNotes || filter === 'comments' ? 'No comments yet.' : 'No activity yet.')) : null}
+      {filter !== 'history' ? <View style={styles.row}>
         {state.rootBefore ? control(t('Latest comments'), () => state.setRootBefore(null)) : null}
         {roots?.next ? control(t('Earlier comments'), () => state.setRootBefore(roots.next)) : null}
-      </View>
-      {roots?.entries.map(entry => (
-        <View key={entry.id} style={styles.thread} onLayout={event => {
-          const y = event.nativeEvent.layout.y
-          focusAt(entry, y)
-          if (focus && threadOffsets[entry.id] !== y)
-            setThreadOffsets(prior => ({ ...prior, [entry.id]: y }))
-        }}>
-          {comment(entry)}
-          {state.threadId === entry.id ? <View style={[styles.replies, { borderColor: p.line }]}
-            onLayout={event => {
-              const y = event.nativeEvent.layout.y
-              if (focus && threadOffsets[entry.id + '-replies'] !== y)
-                setThreadOffsets(prior => ({ ...prior, [entry.id + '-replies']: y }))
-            }}>
-            <View style={styles.row}>
-              {state.replyBefore ? control(t('Latest replies'), () => state.setReplyBefore(null)) : null}
-              {replies?.next ? control(t('Earlier replies'), () => state.setReplyBefore(replies.next)) : null}
-            </View>
-            {replies?.entries.map(comment)}
-          </View> : null}
-        </View>
-      ))}
+      </View> : null}
+      {timeline.map(row => row.note ? <View key={row.note.id}>{renderNote?.(row.note)}</View> : threadView(row.entry!))}
       <View style={[styles.composer, { borderColor: p.line2, backgroundColor: p.card }]}>
         {annotation ? <View style={{ gap: 7 }}>
           {muted(t('Source text'))}
