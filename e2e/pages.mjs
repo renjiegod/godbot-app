@@ -14,7 +14,7 @@ import { existsSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  adb, ARTIFACTS, clearFocused, dumpUi, field, find, findInRow, focusedWindow, hideKeyboard, install, launch, openUrl,
+  adb, ARTIFACTS, clearFocused, dumpUi, field, find, findInRow, focusedWindow, hideKeyboard, install, launch, longPress, openUrl,
   PACKAGE, saveUi, screenshot, scrollTo, shell, sleep, tap, typeText, waitFor,
 } from './adb.mjs'
 // The app's own wording for the update phase (Node runs the TypeScript as is).
@@ -154,7 +154,7 @@ async function openBotDetails(name) {
   // In the conversation layout the pill also reads out the Bot's model: "name, model".
   const pill = await waitFor(nodes => nodes.find(node => node.clickable && (node.desc === name || node.desc.startsWith(name + ', '))), `${name}'s chat header`)
   tap(pill)
-  await wait(`${name}'s details`, 'Edit Bot')
+  await waitFor(nodes => field(nodes, 'Bot name'), `${name}'s details`)
   await sleep(500)
 }
 
@@ -340,7 +340,6 @@ async function main() {
 
       await relaunch()
       await openBotDetails(bot.name)
-      await tapOn('Edit Bot', 'Edit Bot')
       tap(await scrollTo(nodes => find(nodes, 'Configure failover'), 'Configure failover'))
       tap(await scrollTo(nodes => find(nodes, 'Add backup Bot'), 'Add backup Bot'))
       await tapOn('the backup Bot', main.name)
@@ -349,7 +348,6 @@ async function main() {
       await channel('update-bot', { id: bot.id, failover: null })
       await relaunch()
       await openBotDetails(bot.name)
-      await tapOn('Edit Bot', 'Edit Bot')
       await scrollTo(nodes => find(nodes, 'Disabled'), 'failover disabled after the Web edit')
       shot('failover')
       r.read = 'Web description, memory edit and failover policy read on Android'
@@ -373,16 +371,21 @@ async function main() {
     await tapOn('Create', 'Create')
     const created = await until(state, team => botNamed(team, botName) !== undefined, `a Bot named ${botName}`)
     r.botId = botNamed(created, botName).id
-    // Rename it in its settings.
+    // The drawer's long-press menu opens the same Details screen as the chat header.
     await relaunch()
-    await openBotDetails(botName)
-    await tapOn('Edit Bot', 'Edit Bot')
-    const nameField = await waitFor(nodes => nodes.find(node => node.cls.endsWith('EditText') && node.text === botName), 'the Name field')
+    await openDrawer()
+    longPress(await waitFor(nodes => lastWhere(nodes, node => node.clickable && node.desc === botName), 'the new Bot in the team list'))
+    await tapOn('Details in the Bot menu', 'Details')
+    await tapOn('edit the avatar from Details', 'Edit Bot avatar')
+    tap(await scrollTo(nodes => find(nodes, 'Green'), 'the green avatar color'))
+    await until(state, team => team.bots.some(bot => bot.id === r.botId && bot.color === 'green'), 'the green avatar saved to the host')
+    await tapOn('close the avatar editor', 'Done')
+    const nameField = await waitFor(nodes => field(nodes, 'Bot name'), 'the Name field')
     // The name is saved when the field loses focus; Enter ends the editing.
     await typeInto(nameField, renamed, { clear: true, submit: true })
     await until(state, team => team.bots.some(bot => bot.id === r.botId && bot.name === renamed), `the Bot renamed to ${renamed}`)
     shot('bot')
-    r.write = `create-bot "${botName}", update-bot name → "${renamed}" (delete-bot at the end)`
+    r.write = `create-bot "${botName}", update-bot avatar color and name → "${renamed}" (delete-bot at the end)`
   })
 
   await page('group', 'create-room · update-room · delete-room', async (r) => {
@@ -601,13 +604,12 @@ async function main() {
     const name = `e2e-skill-${TAG}`
     const initialCount = (await state()).capabilities.length
     await openBotDetails(main.name)
-    await tapOn('the Bot settings button', 'Edit Bot')
-    const library = () => scrollTo(nodes => find(nodes, /Shared capabilities/), 'the shared capabilities row in Bot settings')
+    const library = () => scrollTo(nodes => find(nodes, /Shared capabilities/), 'the shared capabilities row in Bot details')
     const emptyEntry = await library()
     if (initialCount === 0) await wait('the empty state help', /Add a skill or MCP server/)
     tap(emptyEntry)
     await wait('the capabilities page', 'Add capability')
-    r.read = `capabilities from Bot settings (${initialCount} saved)`
+    r.read = `capabilities from Bot details (${initialCount} saved)`
     await tapOn('Add capability', 'Add capability')
     await fill('name', /^Name$/, name)
     await tapOn('Skill', 'Skill')
@@ -617,7 +619,7 @@ async function main() {
     tap(save)
     await unlockIfAsked()
     await until(state, team => team.capabilities.some(item => item.name === name), `the capability ${name}`)
-    await tapOn('back to the same Bot settings', 'Back')
+    await tapOn('back to the same Bot details', 'Back')
     const capabilitySwitch = nodes => nodes.find(node => node.cls.endsWith('Switch') && node.desc === name)
     tap(await scrollTo(capabilitySwitch, `the ${name} switch`))
     await unlockIfAsked()
@@ -725,13 +727,12 @@ async function main() {
     const bot = botNamed(await state(), renamed)
     if (bot === undefined) throw new Error('The Bot from the bot page is missing')
     await openBotDetails(renamed)
-    await tapOn('Edit Bot', 'Edit Bot')
     const del = await scrollTo(nodes => find(nodes, 'Delete Bot'), 'Delete Bot')
     tap(del)
     await alertTap('Delete Bot')
     await until(state, team => !team.bots.some(entry => entry.id === bot.id), 'the Bot deleted')
     shot('bot-delete')
-    r.read = `${renamed}'s settings`
+    r.read = `${renamed}'s details`
     r.write = `delete-bot ${bot.id}`
   })
 }

@@ -4,7 +4,7 @@ import { CommonActions, StackRouter, type NavigationAction } from '@react-naviga
 import { activeChatTarget, openChat } from './open-chat.ts'
 import type { ChatTarget } from './sidebar-roster.ts'
 
-const ROUTE_NAMES = ['Chat', 'BotDetails', 'BotEdit', 'GroupDetails', 'GroupSettings', 'Memory', 'Settings', 'Needs', 'NewBot', 'NewGroup']
+const ROUTE_NAMES = ['Chat', 'BotDetails', 'SharedCapabilities', 'GroupDetails', 'GroupSettings', 'Memory', 'Settings', 'Needs', 'NewBot', 'NewGroup']
 const SETTINGS_NAMES = ['SettingsHome', 'Computers', 'Providers']
 const OPTIONS = {
   routeNames: ROUTE_NAMES,
@@ -90,7 +90,7 @@ test('openChat pops pushed details screens and nested Settings sheets back to th
 test('openChat with no target pops back to Chat while preserving existing params', () => {
   const container = createContainer({ kind: 'bot', id: 'b-coder' })
   container.dispatch(CommonActions.navigate('BotDetails', { botId: 'b-coder' }))
-  container.dispatch(CommonActions.navigate('BotEdit', { botId: 'b-coder' }))
+  container.dispatch(CommonActions.navigate('SharedCapabilities'))
   openChat(container)
   assert.equal(container.getState().routes.length, 1)
   assert.deepEqual(container.getState().routes[0].params, { kind: 'bot', id: 'b-coder' })

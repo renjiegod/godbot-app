@@ -29,7 +29,7 @@ import { TeamList, type ChatTarget } from '../screens/TeamList.tsx'
 import { Automation } from '../screens/automation.tsx'
 import { boardCommentTarget } from '../team/work-board-link.ts'
 import { WorkBoardScreen } from '../screens/work-board.tsx'
-import { BotDetails, BotEdit, NewBot, NewGroup, GroupDetails, GroupSettings, Memory, Folder, Usage, Computers, Secrets } from '../screens/manage.tsx'
+import { BotDetails, NewBot, NewGroup, GroupDetails, GroupSettings, Memory, Folder, Usage, Computers, Secrets } from '../screens/manage.tsx'
 import { Providers, Connectors, Capabilities, TeamUsage, Location, Updates, About } from '../screens/settings-pages.tsx'
 import { LocalAgentUsage } from '../screens/local-agent-usage.tsx'
 import { Side } from '../screens/side.tsx'
@@ -78,8 +78,8 @@ function DrawerContent() {
   const canWrite = online && team !== null && !team.readOnly
   const writeError = (cause: unknown) => Alert.alert(t('Error'), hostText(cause instanceof Error ? cause.message : String(cause)))
   const openScreen = (screen: string, params?: object) => { setMenu(null); drawer.close(); navigation.navigate(screen, params) }
-  const showSettings = (entry: RosterEntry) => {
-    if (entry.kind === 'bot') openScreen('BotEdit', { botId: entry.item.id })
+  const showDetails = (entry: RosterEntry) => {
+    if (entry.kind === 'bot') openScreen('BotDetails', { botId: entry.item.id })
     else openScreen('GroupSettings', { roomId: entry.item.id })
   }
   // The chat on screen is marked in the list, as the desktop marks its open chat. The
@@ -148,7 +148,7 @@ function DrawerContent() {
           query={searching ? query : ''} current={current} />
       </View>
       {menu && <SidebarMenu key={menu.kind} menu={menu} onChange={setMenu}
-        onCreate={openScreen} onSettings={showSettings}
+        onCreate={openScreen} onDetails={showDetails}
         onSectionContext={section => openScreen('Memory', { id: section.id, name: section.name, section: true })} />}
       {!DEMO && (
         <Pressable accessibilityRole="button" onPress={() => computers.machines(team?.prefs)}
@@ -454,7 +454,6 @@ function Inner({ initial }: { initial: ChatTarget | null }) {
     <Stack.Navigator initialRouteName="Chat" screenOptions={{ headerShown: false, animation: PUSH, contentStyle: { backgroundColor: p.main } }}>
       <Stack.Screen name="Chat" component={ChatScreenB} initialParams={initial ?? undefined} />
       <Stack.Screen name="BotDetails" component={BotDetails} />
-      <Stack.Screen name="BotEdit" component={BotEdit} />
       <Stack.Screen name="SharedCapabilities" component={Capabilities} />
       <Stack.Screen name="GroupDetails" component={GroupDetails} />
       <Stack.Screen name="GroupSettings" component={GroupSettings} />
