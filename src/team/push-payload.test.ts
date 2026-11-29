@@ -27,8 +27,11 @@ test('a push opens only with its computer\'s key and for that computer', () => {
   // Another key, or the sealed notice relabelled as coming from another computer.
   assert.equal(openPush({ h: HOST, c }, () => generatePushKey()), null)
   assert.equal(openPush({ h: 'd-Zmh6rfhivXdsj8GLjp-OIA', c }, () => key), null)
-  // A tampered ciphertext.
-  const flipped = c.slice(0, -2) + (c.endsWith('A') ? 'BA' : 'AA')
+  // Change a decoded byte so the sealed notice is different on every run.
+  const bytes = Buffer.from(c, 'base64url')
+  const last = bytes.length - 1
+  bytes.writeUInt8(bytes.readUInt8(last) ^ 1, last)
+  const flipped = bytes.toString('base64url')
   assert.equal(openPush({ h: HOST, c: flipped }, () => key), null)
 })
 
