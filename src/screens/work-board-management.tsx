@@ -6,7 +6,7 @@ import * as Crypto from 'expo-crypto'
 import type { Bot, Room } from '../connection.ts'
 import { useTeam } from '../team/context.tsx'
 import { makeBoardViewLink } from '../team/work-board-link.ts'
-import { t } from '../ui/i18n.ts'
+import { hostText, t } from '../ui/i18n.ts'
 import { CheckIcon, CloseIcon } from '../ui/icons.tsx'
 import { BotMark, RoomAvatar } from '../ui/marks.tsx'
 import { radius, shadow, type as typeScale, useTheme } from '../ui/tokens.ts'
@@ -362,7 +362,7 @@ export function BoardManagementSheet({ visible, onClose, catalog, filters, chang
       await refresh()
       return response
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(hostText(cause instanceof Error ? cause.message : String(cause)))
       return null
     } finally { setBusy(false) }
   }
@@ -570,7 +570,7 @@ export function BoardManagementSheet({ visible, onClose, catalog, filters, chang
                   <BoardPlanEditor fields={bulk} change={data => setBulk(old => ({ ...old, ...data }))} catalog={catalog} choose={bulkChoose} bulk />
                   {result ? <View accessibilityLiveRegion="polite">
                     <BoardText>{t('{count} work items updated', { count: result.applied.length })}</BoardText>
-                    {result.rejected.map(item => <BoardText key={item.id} faint>{item.id + ' · ' + item.reason}</BoardText>)}
+                    {result.rejected.map(item => <BoardText key={item.id} faint>{item.id + ' · ' + hostText(item.reason)}</BoardText>)}
                   </View> : null}
                   {error ? <Text style={[typeScale.small, { color: p.danger }]}>{error}</Text> : null}
                   <View style={rowStyle}>

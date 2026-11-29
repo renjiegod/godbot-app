@@ -4,9 +4,9 @@ import { useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTeam } from '../team/context.tsx'
-import { t } from '../ui/i18n.ts'
+import { hostText, t } from '../ui/i18n.ts'
 import { radius, shadow, type as typeScale, useTheme } from '../ui/tokens.ts'
-import { phaseIcons, useBoardLookup } from '../../godbot/shared/work-board.js'
+import { auditFields as auditFieldNames, eventPhrase, lifecycleNames as lifecycleStateNames, phaseIcons, useBoardLookup } from '../../godbot/shared/work-board.js'
 import { labelHue, labelParts, priorities } from '../../godbot/shared/work-board-planning.js'
 import { BoardButton, BoardText, boardName, phaseTone, type Catalog } from './work-board-management.tsx'
 import type { WorkConversationRef } from '../team/work-board-link.ts'
@@ -20,30 +20,10 @@ export type BoardAudit = { id: string; at: number; reason?: string; changes: { f
 export type HistoryEntry = { id: string; at: number; event?: BoardEvent; audit?: BoardAudit }
 type Bot = { id: string; name: string }
 
-// The verb that follows the actor in a history note ("Codex reported progress"); the same
-// English keys as the desktop drawer, so both clients read alike.
-export const eventPhrases: Record<string, string> = {
-  created: 'created this work item', 'goal-revised': 'revised the goal', interaction: 'is waiting for an answer or approval',
-  progress: 'reported progress', submitted: 'submitted evidence', budget: 'is waiting for budget',
-  'budget-released': 'released the budget hold', failover: 'moved the work to another engine', 'goal-rework': 'requested goal rework',
-  'prerequisites-resolved': 'cleared the prerequisites', terminal: 'continued in the native terminal', 'goal-settled': 'settled the goal',
-  interrupted: 'was interrupted', paused: 'paused the work', 'terminal-closed': 'closed the native terminal',
-  approve: 'accepted the evidence', block: 'marked the work blocked', cancel: 'cancelled the work', queue: 'queued the work',
-  report: 'reported a result', start: 'started the work', wait: 'is waiting', reject: 'requested changes', reopen: 'reopened the work',
-  retry: 'retried the work', transfer: 'transferred the work', dispatch: 'assigned the work', assignment: 'assigned the work',
-  ack: 'acknowledged the assignment', failure: 'reported a failure', review: 'reviewed the evidence', rework: 'requested changes',
-  note: 'left a note', 'note-delivery-unconfirmed': 'left a note that still needs a delivery check',
-}
-export const lifecycleNames: Record<string, string> = {
-  planned: 'Planned', queued: 'Queued', running: 'Running', waiting: 'Waiting', blocked: 'Blocked',
-  review: 'In review', done: 'Done', cancelled: 'Cancelled',
-}
-export const auditFields: Record<string, string> = {
-  description: 'Task description', title: 'Title', criteria: 'Acceptance criteria', priority: 'Priority',
-  labels: 'Labels', startDate: 'Start date', dueDate: 'Due date', statusId: 'Task status',
-  assignee: 'Owner', parent: 'Parent work item', stage: 'Stage', blockedBy: 'Waits for',
-  duplicateOf: 'Duplicate of', customValues: 'Custom property', archived: 'Archived', pendingDispatch: 'Queued',
-}
+// History phrases, states and field names come from the desktop's shared module, so both
+// clients read a work item's history alike.
+export const auditFields: Record<string, string> = auditFieldNames
+export const lifecycleNames: Record<string, string> = lifecycleStateNames
 
 export function labelColors(label: string, dark: boolean) {
   const h = labelHue(label)
@@ -164,16 +144,15 @@ export function HistoryNote({ entry, bots, catalog, openExecution }: {
     </View>
   }
   const event = entry.event!
-  const phrase = eventPhrases[event.kind]
   const moved = event.from && event.state && event.from !== event.state
-  const text = event.text ? String(event.text) : ''
+  const text = event.text ? hostText(String(event.text)) : ''
   const long = text.length > 280 || text.split('\n').length > 5
   return <View style={parts.note}>
     {dot}
     <View style={parts.noteBody}>
       <Text style={small}>
         <Text style={{ fontWeight: '600', color: p.ink }}>{actorName(event.actor, bots)}</Text>
-        {' ' + (phrase ? t(phrase) : event.kind.replaceAll('-', ' '))}
+        {' ' + t(eventPhrase(event))}
         {moved ? '  ' + t(lifecycleNames[event.from!] ?? event.from!) + ' → ' + t(lifecycleNames[event.state!] ?? event.state!) : ''}
         {event.attempt ? '  · ' + t('Attempt {number}', { number: event.attempt }) : ''}
         {event.version ? '  · v' + event.version : ''}

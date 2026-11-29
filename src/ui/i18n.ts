@@ -1,5 +1,5 @@
 // Modified for Godbot. See NOTICE.
-import { DICTIONARY } from '../../godbot/client/team-ui/i18n.js'
+import { DICTIONARY, hostPattern } from '../../godbot/client/team-ui/i18n.js'
 
 // Phone copy shares the desktop dictionary. Mobile-only strings have their own
 // Chinese entries here; the English source stays the key, as on the desktop.
@@ -620,7 +620,9 @@ export function t(key: string, params?: Record<string, string | number>): string
 export function hostText(message: string): string {
   if (!isZh()) return message
   if (Object.hasOwn(ZH, message) || Object.hasOwn(MOBILE_ZH, message)) return t(message)
-  return message
+  // Messages that carry a name or a number, translated with the desktop's patterns.
+  const patterned = hostPattern(message, 'zh')
+  return patterned === null ? message : autospaced(patterned)
 }
 
 // Built by hand: Hermes formats dates in the system locale whatever locale is

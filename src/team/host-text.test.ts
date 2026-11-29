@@ -19,3 +19,18 @@ test('an error the app cannot translate is shown exactly as the computer sent it
   assert.equal(hostText(unspaced), unspaced)
   assert.equal(hostText('Update Godbot on the computer to use this phone.'), 'Update Godbot on the computer to use this phone.')
 })
+
+test('work board messages from the computer read in Chinese on the phone', async () => {
+  const { eventPhrase } = await import('../../godbot/shared/work-board.js')
+  setLang('zh')
+  // A reason the board shows on a card, a message that carries a number, and a Bot's own words.
+  assert.equal(hostText('Waiting for the successor turn.'), '等待接续的回合。')
+  assert.equal(hostText('Deliveries waiting for review: 3'), '3 项交付等待验收')
+  assert.equal(hostText('Automatic failover from Codex.'), '已从 Codex 自动切换。')
+  assert.equal(hostText('Deployed to staging.'), 'Deployed to staging.')
+  // History events read as phrases, including a blocked move named by its failure code.
+  assert.equal(t(eventPhrase({ kind: 'dependency', state: 'waiting' })), '更新了子任务状态')
+  assert.equal(t(eventPhrase({ kind: 'stopped', from: 'running', state: 'blocked' })), t('marked the work blocked'))
+  setLang('en')
+  assert.equal(hostText('Waiting for the successor turn.'), 'Waiting for the successor turn.')
+})

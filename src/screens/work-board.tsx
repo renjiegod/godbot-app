@@ -16,7 +16,7 @@ import { WorkBoardDiscussion } from './work-board-discussion.tsx'
 import { useTeam } from '../team/context.tsx'
 import type { WorkConversationRef as Ref } from '../team/work-board-link.ts'
 import { SheetHeader } from '../nav/sheet.tsx'
-import { t } from '../ui/i18n.ts'
+import { hostText, t } from '../ui/i18n.ts'
 import { GearIcon, SearchIcon } from '../ui/icons.tsx'
 import { radius, shadow, useTheme, type as typeScale } from '../ui/tokens.ts'
 import {
@@ -547,7 +547,7 @@ function BoardContent({ route, navigation }: any) {
     display.groupBy !== 'phase' ? display.groupBy : '', viewId,
   ].filter(Boolean).length
   const anyFilter = !!phase || Object.entries(filters).some(([k, v]) => k !== 'tab' && k !== 'sort' && Boolean(v))
-  const report = viewError || state.error || (!online ? t('Reconnecting…') : '')
+  const report = viewError || (state.error ? hostText(state.error) : '') || (!online ? t('Reconnecting…') : '')
   const field = (title: string, k: 'title' | 'criteria' | 'text', multi = false) => (
     <View key={k} style={{ gap: 5 }}>
       <Text style={[typeScale.caption, { color: p.ink2, fontWeight: '500' }]}>{t(title)}</Text>
@@ -820,7 +820,7 @@ function BoardContent({ route, navigation }: any) {
                   </View>
                   {c.hint ? (
                     <Text numberOfLines={2} style={[typeScale.small, { color: p.ink2 }]}>
-                      {c.hint}
+                      {hostText(c.hint)}
                     </Text>
                   ) : null}
                   <View style={[styles.cardFoot, { borderTopColor: p.line }]}>
@@ -1005,7 +1005,7 @@ function BoardContent({ route, navigation }: any) {
                   {item.hint &&
                   ![item.criteria, item.evidence, item.fields?.description].some((value) => value?.replace(/\s+/g, ' ').startsWith(item.hint)) ? (
                     <View style={{ padding: 11, borderRadius: radius.row, borderLeftWidth: 3, borderLeftColor: p.accent, backgroundColor: tint(p.accent, 0.1) }}>
-                      {line(item.hint, true)}
+                      {line(hostText(item.hint), true)}
                     </View>
                   ) : null}
                   {managementSupported.current ? <PlanDescription item={item} readOnly={disabled}

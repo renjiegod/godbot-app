@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto'
 import { Directory, EncodingType, File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { useTeam, type TeamCtx } from '../team/context.tsx'
-import { t } from '../ui/i18n.ts'
+import { hostText, t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 import { BoardButton, BoardText, SectionCard, StatusPill, tint, type Catalog, type PlanFields, type Choose } from './work-board-management.tsx'
 import { RelatedRow } from './work-board-parts.tsx'
@@ -36,7 +36,7 @@ type FileVersion = { id: string; commentId: string; size: number; at: number; ve
 type Artifact = { id: string; name: string; mime: string; versions: FileVersion[] }
 type PlanItem = { id: string; fields?: PlanFields; planning?: Plan; statusId?: string; reviewBlocked?: boolean }
 export type { Audit as PlanAudit }
-const issue = (cause: unknown) => cause instanceof Error ? cause.message : String(cause)
+const issue = (cause: unknown) => hostText(cause instanceof Error ? cause.message : String(cause))
 const stamp = (at: number) => new Date(at).toLocaleString()
 const row = { flexDirection: 'row', flexWrap: 'wrap', gap: 7 } as const
 export const runLabel = (status: string) => t((commentRunLabels as Record<string, string>)[status] ?? status)
@@ -191,7 +191,7 @@ export function BoardExecutions({ id, initialRun, readOnly, modify, open, openCo
         {run?.commentId ? <BoardButton compact title={t('Go to source comment')} onPress={() => openComment(id, run.commentId!)} /> : null}
       </View>
       {run ? <SectionCard title={run.name ?? 'Bot'} right={<StatusPill phase={run.status === 'running' ? 'doing' : run.status === 'failed' ? 'attention' : 'done'} label={runLabel(run.status)} />}>
-        {run.reason ? <BoardText faint>{run.reason}</BoardText> : null}
+        {run.reason ? <BoardText faint>{hostText(run.reason)}</BoardText> : null}
         {!readOnly ? <View style={row}>
           {run.canStop ? <BoardButton variant="danger" title={t('Stop this run')} onPress={() => setConfirm('run-stop')} /> : null}
           {run.canRetry ? <BoardButton title={t('Retry this run')} onPress={() => setConfirm('run-retry')} /> : null}
@@ -223,7 +223,7 @@ export function BoardExecutions({ id, initialRun, readOnly, modify, open, openCo
         title={(run.name ?? 'Bot') + (run.attempt ? ' · ' + t('Attempt {number}', { number: run.attempt }) : '')}
         right={<StatusPill phase={run.status === 'running' ? 'doing' : run.status === 'failed' ? 'attention' : 'done'} label={runLabel(run.status)} />}
       >
-        <BoardText faint>{stamp(run.createdAt) + (run.reason ? ' · ' + run.reason : '')}</BoardText>
+        <BoardText faint>{stamp(run.createdAt) + (run.reason ? ' · ' + hostText(run.reason) : '')}</BoardText>
         <BoardButton variant="soft" title={t('View run')} onPress={() => choose(run.id)} />
       </SectionCard>)}
       {after ? <BoardButton variant="soft" title={t('Latest runs')} onPress={() => setAfter(null)} /> : null}
