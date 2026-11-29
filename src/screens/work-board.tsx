@@ -121,7 +121,8 @@ const tabNames = { all: 'All work', mine: 'Needs my action', history: 'History' 
 const listNames = (dict: Record<string, string>): [string, string][] =>
   Object.entries(dict).map(([k, v]) => [k, t(v)])
 const pairs = (rows: Pair[]): [string, string][] => rows.map((r) => [r.id, r.name])
-const SECONDARY_OPS = new Set(['edit-fields', 'archive', 'reopen', 'withdraw', 'transfer'])
+// Commands behind "More actions", as in the desktop drawer's menu; lifecycle moves stay visible.
+const MENU_OPS = new Set(['archive', 'transfer', 'cancel'])
 // Sections of the one-page work item, in page order; the bar under the header jumps to them.
 const SECTIONS = ['details', 'discussion', 'runs', 'artifacts'] as const
 type Section = typeof SECTIONS[number]
@@ -614,26 +615,25 @@ function BoardContent({ route, navigation }: any) {
   )
 
   const renderDetailFooter = (d: Item) => {
-    const secondary = d.source !== 'run' ? d.actions.filter(op => SECONDARY_OPS.has(op)) : []
-    const primary = d.source !== 'run' ? d.actions.filter(op => !SECONDARY_OPS.has(op)) : []
+    const secondary = d.source !== 'run' ? d.actions.filter(op => MENU_OPS.has(op)) : []
+    const primary = d.source !== 'run' ? d.actions.filter(op => !MENU_OPS.has(op) && op !== 'edit-fields') : []
+    // Lifecycle moves keep their own buttons; rarer commands sit behind "More actions", like the
+    // desktop drawer's menu. Buttons keep their natural width and wrap instead of squeezing.
     return (
       <View style={[styles.footer, { backgroundColor: p.card, borderTopColor: p.line }, shadow(2)]}>
-        <View style={[styles.row, { flex: 1 }]}>
+        <View style={[styles.row, { flex: 1, justifyContent: 'flex-end' }]}>
           {managementSupported.current ? <BoardButton variant="soft" title={t('Edit work item')} disabled={disabled} onPress={() => start('edit-fields', d)} /> : null}
-          {secondary.map(op => control(name(actionNames, op), () => start(op, d), disabled, false, op))}
+          {secondary.length ? <BoardButton variant="soft" title={t('More actions')} disabled={disabled}
+            onPress={() => select(t('More actions'), secondary.map((op): [string, string] => [op, name(actionNames, op)]), op => start(op, d))} /> : null}
+          {primary.map(op => control(
+            name(actionNames, op),
+            () => start(op, d),
+            disabled,
+            ['dispatch', 'approve', 'complete'].includes(op),
+            op,
+            DANGER_OPS.has(op),
+          ))}
         </View>
-        {primary.length ? (
-          <View style={styles.row}>
-            {primary.map(op => control(
-              name(actionNames, op),
-              () => start(op, d),
-              disabled,
-              ['dispatch', 'approve', 'complete'].includes(op),
-              op,
-              DANGER_OPS.has(op),
-            ))}
-          </View>
-        ) : null}
       </View>
     )
   }
@@ -1123,7 +1123,7 @@ function BoardContent({ route, navigation }: any) {
                   </SectionCard>
                 </View> : null}
                 <View onLayout={mark('discussion')} style={{ gap: 8 }}>
-                  <View style={[styles.row, { justifyContent: 'space-between', marginTop: 4 }]}>
+                  <View style={{ gap: 6, marginTop: 4 }}>
                     <Text accessibilityRole="header" style={[typeScale.headerTitle, { color: p.ink }]}>{t('Work activity')}</Text>
                     <View style={styles.row}>
                       <BoardButton compact variant="soft" title={t(activityNames[activity.filter])}
