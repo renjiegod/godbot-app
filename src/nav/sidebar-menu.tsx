@@ -13,11 +13,11 @@ export type SidebarMenuView =
   | { kind: 'section'; section: RosterSection }
   | { kind: 'name'; section?: RosterSection; entryId?: string }
 
-export function SidebarMenu({ menu, onChange, onCreate, onSettings, onSectionContext }: {
+export function SidebarMenu({ menu, onChange, onCreate, onDetails, onSectionContext }: {
   menu: SidebarMenuView
   onChange: (menu: SidebarMenuView | null) => void
   onCreate: (target: 'NewBot' | 'NewGroup') => void
-  onSettings: (entry: RosterEntry) => void
+  onDetails: (entry: RosterEntry) => void
   onSectionContext: (section: RosterSection) => void
 }) {
   const { p } = useTheme()
@@ -92,7 +92,7 @@ export function SidebarMenu({ menu, onChange, onCreate, onSettings, onSectionCon
     const setFlags = (flags: object) => void write('set-flags', { id: item.id, ...flags })
     title = item.name
     body = <>
-      {action(t(entry.kind === 'bot' ? 'Edit Bot' : 'Group settings'), () => onSettings(entry))}
+      {action(t(entry.kind === 'bot' ? 'Details' : 'Group settings'), () => onDetails(entry))}
       {!lead && action(t(item.pinned ? 'Unpin' : 'Pin'), () => setFlags({ pinned: !item.pinned }), allowed)}
       {!main && action(t(item.hidden ? 'Show in sidebar' : 'Hide from sidebar'), () => setFlags({ hidden: !item.hidden }), allowed)}
       {!lead && <>

@@ -1,7 +1,6 @@
 // Modified for Godbot. See NOTICE.
 // Bot and group management screens, mirroring the desktop details drawer and
-// settings forms: Bot details, Edit Bot, Create Bot, group settings, and the
-// "new" sheet. Every write goes through the same endpoints the desktop calls.
+// settings forms. Every write goes through the same endpoints the desktop calls.
 import { Children, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
 import { Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -73,13 +72,13 @@ export function BackRow({ title, onBack, end }: { title: string; onBack: () => v
   )
 }
 
-export function Section({ label, children }: { label?: string; children: React.ReactNode }) {
+export function Section({ label, inset = 14, children }: { label?: string; inset?: number; children: React.ReactNode }) {
   const { p } = useTheme()
   const items = Children.toArray(children).filter(Boolean)
   return (
     <View style={{ marginTop: 18 }}>
-      {label ? <Text style={[typeScale.caption, { color: p.ink3, paddingHorizontal: 18, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6, fontSize: 11 }]}>{label}</Text> : null}
-      <View style={[styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
+      {label ? <Text style={[typeScale.caption, { color: p.ink3, paddingHorizontal: inset + 4, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6, fontSize: 11 }]}>{label}</Text> : null}
+      <View style={[styles.card, { marginHorizontal: inset, backgroundColor: p.card, borderColor: p.line }]}>
         {items.map((child, i) => (
           <Fragment key={i}>
             {i > 0 ? <View style={[styles.divider, { backgroundColor: p.line }]} /> : null}
@@ -215,28 +214,48 @@ function useOpenWhenListed(navigation: any) {
 // ------------------------------------------------------------ Bot details
 
 export function BotDetails({ route, navigation }: any) {
+  const { team, online, hello } = useTeam()
+  const bot = botOf(team, route.params?.botId ?? '')
+  if (bot === undefined) return <Screen title=""><BackRow title="" onBack={() => navigation.goBack()} /></Screen>
+  return <BotDetailsContent key={bot.id} bot={bot} team={team} writable={online && !team?.readOnly}
+    hasFailover={hello?.capabilities.includes('bot-failover') === true}
+    hasSectionContext={hello?.capabilities.includes('section-context') === true} navigation={navigation} />
+}
+
+function BotDetailsContent({ bot, team, writable, hasFailover, hasSectionContext, navigation }: {
+  bot: Bot; team: TeamState | null; writable: boolean; hasFailover: boolean; hasSectionContext: boolean; navigation: any
+}) {
   const { p, dark } = useTheme()
   const insets = useSafeAreaInsets()
-  const { team, online } = useTeam()
   const { run, error } = useWrite(navigation)
-  const bot = botOf(team, route.params?.botId ?? '')
+  const open = useOpenWhenListed(navigation)
+  const [appearanceOpen, setAppearanceOpen] = useState(false)
+  const [failoverOpen, setFailoverOpen] = useState(false)
   const stats = useDetailStats(bot)
-  if (bot === undefined) return <Screen title=""><BackRow title="" onBack={() => navigation.goBack()} /></Screen>
   const permissions = team?.permissions
-  const writable = online && !team?.readOnly
-  const save = (patch: Record<string, unknown>) => run('update-bot', { id: bot.id, ...patch })
+  const save = (patch: Record<string, unknown>) => writable ? run('update-bot', { id: bot.id, ...patch }) : Promise.resolve(false)
+  const section = team?.sections?.find(entry => entry.id === bot.sectionId)
+  const main = isMain(team, bot.id)
+  const primary = team?.mainBotId === bot.id
+  const privacyBlock = botPrivacyBlock(bot, team)
+  const locked = Boolean(bot.accountProfileId || (bot.model ?? bot.appliedModel)?.startsWith('ag-ui-'))
+  const avatar = <Avatar bot={bot} dark={dark} size={64} ring={p.main} />
   return (
     <Screen title={bot.name}>
       <View style={[styles.detailTop, { paddingTop: 8 }]}>
         <RoundButton label={t('Back')} onPress={() => navigation.goBack()}><ChevronLeftIcon color={p.ink2} /></RoundButton>
-        <View style={{ flex: 1 }} />
-        {writable ? <RoundButton label={t('Edit Bot')} onPress={() => navigation.navigate('BotEdit', { botId: bot.id })}><GearIcon size={18} color={p.ink2} /></RoundButton> : null}
       </View>
+      {error ? <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger, marginHorizontal: 18, marginTop: 6 }]}>{error}</Text> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 24, paddingHorizontal: 18 }}>
-          <Row label={t('View Bot work')} onPress={()=>navigation.navigate('WorkBoard',{filters:{owner:bot.id}})} />
           <View style={styles.detailIdentity}>
-            <Avatar bot={bot} dark={dark} size={64} ring={p.main} />
+            {writable ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={t(appearanceOpen ? 'Done' : 'Edit Bot avatar')} accessibilityState={{ expanded: appearanceOpen }}
+                onPress={() => setAppearanceOpen(value => !value)} style={{ alignItems: 'center' }}>
+                {avatar}
+                <Text style={[typeScale.caption, { color: p.ink2, marginTop: 4 }]}>{t(appearanceOpen ? 'Done' : 'Edit')}</Text>
+              </Pressable>
+            ) : avatar}
             <DetailIdentity bot={bot} writable={writable} save={save} />
             <SessionIdLine id={conversationOfPart(bot, currentPart(bot))?.id ?? currentPart(bot)} testID="bot-session-copy" />
           </View>
@@ -244,11 +263,12 @@ export function BotDetails({ route, navigation }: any) {
             <View accessibilityRole="tab" accessibilityState={{ selected: true }} style={[styles.tab, { backgroundColor: p.card }]}><Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t('Details')}</Text></View>
             <Pressable accessibilityRole="tab" onPress={() => navigation.navigate('BotBrowser', { bot })} style={styles.tab}><Text style={[typeScale.small, { color: p.ink2 }]}>{t('Browser')}</Text></Pressable>
           </View>
-          {error ? <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger, marginTop: 10 }]}>{error}</Text> : null}
+          {appearanceOpen && writable ? <BotAppearance bot={bot} save={save} /> : null}
+          <Row label={t('View Bot work')} onPress={() => navigation.navigate('WorkBoard', { filters: { owner: bot.id } })} />
           <DetailStats stats={stats} />
           <DetailTitle text={t('Model')} />
           <ModelMenu bot={bot} readOnly={!writable} onManage={() => navigation.navigate('Settings', { screen: 'Providers', initial: false })} />
-          <BotSessions key={bot.id} bot={bot} team={team} navigation={navigation} />
+          <BotSessions bot={bot} team={team} navigation={navigation} />
           {permissions?.options && permissions.options.length > 0 ? (
             <>
               <DetailTitle text={t('Permissions')} />
@@ -258,10 +278,37 @@ export function BotDetails({ route, navigation }: any) {
           <BotConnectors bot={bot} team={team} writable={writable} run={run} />
           <DetailTitle text={t('Working folder')} />
           <BotFolder bot={bot} navigation={navigation} writable={writable} />
-          <DetailAbout key={bot.id} bot={bot} writable={writable} onSave={instructions => save({ instructions })} />
+          <BotRunMode bot={bot} team={team} writable={writable} save={save} />
+          {hasFailover ? <Section inset={0} label={t('Failover')}>
+            <Row label={t(bot.failover ? 'Enabled' : 'Disabled')} hint={locked ? t('This Bot uses a dedicated Agent binding.') : undefined} />
+            {writable && !locked && (failoverOpen
+              ? <BotFailoverEditor bot={bot} team={team} save={failover => save({ failover })} close={() => setFailoverOpen(false)} />
+              : <Row label={t('Configure failover')} onPress={() => setFailoverOpen(true)} />)}
+            {bot.failoverHistory?.map(row => <FailoverActivity key={row.id} row={row} navigation={navigation} />)}
+          </Section> : null}
+          <BotCapabilities bot={bot} team={team} run={run} writable={writable} openLibrary={() => navigation.navigate('SharedCapabilities')} />
+          <DetailAbout bot={bot} writable={writable} onSave={instructions => save({ instructions })} />
+          <Section inset={0} label={t('Privacy')}>
+            <SwitchRow label={t('Private')} hint={t(privacyBlock ?? 'Other Bots cannot read its folder, memory or chats, and you approve what it shares with them.')}
+              on={bot.private === true} disabled={!writable || privacyBlock !== undefined} onChange={next => void save({ private: next })} />
+          </Section>
           {team?.memory === false ? null : <MemorySummary bot={bot} onOpen={() => navigation.navigate('Memory', { id: bot.id, name: bot.name, group: false })} />}
           <UsageSummary bot={bot} stats={stats} onOpen={() => navigation.navigate('Usage', { botId: bot.id, name: bot.name })} />
           <AutomationSummary bot={bot} onOpen={() => navigation.navigate('Automation', { botId: bot.id })} />
+          {section && hasSectionContext ? <Section inset={0} label={section.name}>
+            <Row label={t('Section description and memory')} onPress={() => navigation.navigate('Memory', { id: section.id, name: section.name, section: true })} />
+          </Section> : null}
+          <MainBotSettings bot={bot} team={team} writable={writable} run={run} />
+          {primary ? null : <Section inset={0} label={t('Sidebar')}>
+            <SwitchRow label={t('Pin')} hint={t('Kept above the other chats.')} on={bot.pinned === true} disabled={!writable}
+              onChange={pinned => void run('set-flags', { id: bot.id, pinned })} />
+            {main ? null : <SwitchRow label={t('Hide from sidebar')} hint={t('Search still finds it.')} on={bot.hidden === true} disabled={!writable}
+              onChange={hidden => void run('set-flags', { id: bot.id, hidden })} />}
+          </Section>}
+          {writable && (bot.private !== true || !main) ? <Section inset={0} label={t('Manage')}>
+            {bot.private === true ? null : <Row label={t('Duplicate')} hint={t('A copy with the same job and model, and fresh memory.')} onPress={() => void run('duplicate-bot', { id: bot.id }, value => open({ kind: 'bot', id: (value as Bot).id }))} />}
+            {main ? null : <DangerRow label={t('Delete Bot')} confirm={t('Delete {name}?', { name: bot.name })} onConfirm={() => void run('delete-bot', { id: bot.id }, () => openChat(navigation))} />}
+          </Section> : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>
@@ -580,7 +627,7 @@ function BotCapabilities({ bot, team, run, writable, openLibrary }: {
   const route = modelRoute(bot.appliedModel ?? bot.model ?? bot.engine)
   if (isLocalModel(route) || route.startsWith('ag-ui-')) {
     return (
-      <Section label={t('Capabilities')}>
+      <Section inset={0} label={t('Capabilities')}>
         <Row label={t('Managed by the agent')} hint={t('Configure skills and MCP servers in the agent environment for this Bot.')} />
       </Section>
     )
@@ -590,7 +637,7 @@ function BotCapabilities({ bot, team, run, writable, openLibrary }: {
   const attached = new Set(bot.capabilities ?? [])
   const statuses = team?.capabilityStatuses?.[bot.id] as Record<string, CapabilityStatus> | undefined
   return (
-    <Section label={t('Capabilities')}>
+    <Section inset={0} label={t('Capabilities')}>
       <Row label={t('Shared capabilities')} hint={items.length === 0 ? t('Add a skill or MCP server, then enable it for this Bot.') : undefined} onPress={openLibrary} />
       {items.map(item => (
         <SwitchRow key={item.name} label={item.name} hint={attached.has(item.name) ? capabilityStatusText(statuses?.[item.name]) : undefined}
@@ -600,94 +647,25 @@ function BotCapabilities({ bot, team, run, writable, openLibrary }: {
   )
 }
 
-// ------------------------------------------------------------ Edit Bot
-
-export function BotEdit({ route, navigation }: any) {
+function BotAppearance({ bot, save }: { bot: Bot; save: (patch: Record<string, unknown>) => Promise<boolean> }) {
   const { p, dark } = useTheme()
-  const { team, online, hello } = useTeam()
-  const [failoverOpen, setFailoverOpen] = useState(false)
-  const { run, error } = useWrite(navigation)
-  const open = useOpenWhenListed(navigation)
-  const bot = botOf(team, route.params?.botId ?? '')
-  if (bot === undefined) return <Screen title=""><BackRow title="" onBack={() => navigation.goBack()} /></Screen>
-  const writable = online && !team?.readOnly
-  const save = (patch: Record<string, unknown>) => (writable ? run('update-bot', { id: bot.id, ...patch }) : Promise.resolve(false))
   const shape = bot.avatar?.shape ?? 'star'
   const color = bot.color ?? 'blue'
-  const main = isMain(team, bot.id)
-  const primary = team?.mainBotId === bot.id
-  const privacyBlock = botPrivacyBlock(bot, team)
-  const section = team?.sections?.find(entry => entry.id === bot.sectionId)
-  const hasFailover = hello?.capabilities.includes('bot-failover')
-  const locked = Boolean(bot.accountProfileId || (bot.model ?? bot.appliedModel)?.startsWith('ag-ui-'))
   return (
-    <Screen title={bot.name}>
-      <BackRow title={t('Settings')} onBack={() => navigation.goBack()} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
-        <View style={{ alignItems: 'center', paddingTop: 12 }}>
-          <Avatar bot={bot} dark={dark} size={56} ring={p.main} />
-        </View>
-        {error ? <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger, marginHorizontal: 18, marginTop: 10 }]}>{error}</Text> : null}
-        <Section label={t('Profile')}>
-          <Field label={t('Name')} value={bot.name} placeholder="Bob" maxLength={40} editable={writable} onSave={name => { if (name) void save({ name }) }} />
-          <Field label={t('Label')} value={bot.role} placeholder={t('Research, admin…')} maxLength={24} editable={writable} onSave={role => void save({ role })} />
-        </Section>
-        {writable ? <><Section label={t('Character shape')}>
-          <PickGrid columns={5} ids={SHAPES} picked={shape} onPick={id => save({ avatar: { ...bot.avatar, shape: id } })}
-            draw={(id, size) => <Avatar bot={{ ...bot, avatar: { ...bot.avatar, shape: id }, color } as Bot} dark={dark} size={size * 0.72} ring={p.card} />} />
-        </Section>
-        <Section label={t('Character color')}>
-          <PickGrid columns={6} ids={COLORS} picked={color} onPick={id => save({ color: id })}
-            draw={(id, size) => <View style={{ width: size * 0.52, height: size * 0.52, borderRadius: size, backgroundColor: COLOR_PAINT[id] ?? inkColor(id, dark) }} />} />
-        </Section>
-        <Section label={t('Photo')}>
-          <Row label={t('Upload photo')} onPress={() => { void pickPhoto().then(image => { if (image !== null) save({ avatar: { ...bot.avatar, image } }) }) }} />
-          {bot.avatar?.image ? <Row label={t('Remove photo')} onPress={() => save({ avatar: { shape: bot.avatar?.shape } })} /> : null}
-        </Section></> : null}
-        <BotRunMode bot={bot} team={team} writable={writable} save={save} />
-        <Section label={t('Model')}>
-          <View style={{ padding: 12 }}><ModelMenu bot={bot} readOnly={!writable} onManage={() => navigation.navigate('Settings', { screen: 'Providers', initial: false })} /></View>
-        </Section>
-        {hasFailover && <Section label={t('Failover')}>
-          <Row label={t(bot.failover ? 'Enabled' : 'Disabled')} hint={locked ? t('This Bot uses a dedicated Agent binding.') : undefined} />
-          {writable && !locked && (failoverOpen
-            ? <BotFailoverEditor key={bot.id} bot={bot} team={team} save={failover => save({ failover })} close={() => setFailoverOpen(false)} />
-            : <Row label={t('Configure failover')} onPress={() => setFailoverOpen(true)} />)}
-          {bot.failoverHistory?.map(row => <FailoverActivity key={row.id} row={row} navigation={navigation} />)}
-        </Section>}
-        <Section label={t('Working folder')}>
-          <View style={{ padding: 12 }}><BotFolder bot={bot} navigation={navigation} writable={writable} /></View>
-        </Section>
-        <BotCapabilities bot={bot} team={team} run={run} writable={writable} openLibrary={() => navigation.navigate('SharedCapabilities')} />
-        <Section label={t('Privacy')}>
-          <SwitchRow label={t('Private')} hint={t(privacyBlock ?? 'Other Bots cannot read its folder, memory or chats, and you approve what it shares with them.')}
-            on={bot.private === true} disabled={!writable || privacyBlock !== undefined} onChange={next => void save({ private: next })} />
-        </Section>
-        <Section label={t('Instructions')}>
-          <Field label={t('What this Bot does')} value={bot.instructions} multiline editable={writable} placeholder={t('What this Bot is responsible for…')} onSave={instructions => void save({ instructions })} />
-        </Section>
-        {team?.memory === false ? null : <Section label={t('Memory')}>
-          <Row label={t("Manage {name}'s memory", { name: bot.name })} onPress={() => navigation.navigate('Memory', { id: bot.id, name: bot.name })} />
-        </Section>}
-        {section && hello?.capabilities.includes('section-context') && <Section label={section.name}>
-          <Row label={t('Section description and memory')} onPress={() => navigation.navigate('Memory', { id: section.id, name: section.name, section: true })} />
-        </Section>}
-        <Section label={t('Scheduled tasks')}>
-          <Row label={t('Automation')} onPress={() => navigation.navigate('Automation', { botId: bot.id })} />
-        </Section>
-        <MainBotSettings bot={bot} team={team} writable={writable} run={run} />
-        {primary ? null : <Section label={t('Sidebar')}>
-          <SwitchRow label={t('Pin')} hint={t('Kept above the other chats.')} on={bot.pinned === true} disabled={!writable}
-            onChange={pinned => void run('set-flags', { id: bot.id, pinned })} />
-          {main ? null : <SwitchRow label={t('Hide from sidebar')} hint={t('Search still finds it.')} on={bot.hidden === true} disabled={!writable}
-            onChange={hidden => void run('set-flags', { id: bot.id, hidden })} />}
-        </Section>}
-        {writable && (bot.private !== true || !main) ? <Section label={t('Manage')}>
-          {bot.private === true ? null : <Row label={t('Duplicate')} hint={t('A copy with the same job and model, and fresh memory.')} onPress={() => void run('duplicate-bot', { id: bot.id }, value => open({ kind: 'bot', id: (value as Bot).id }))} />}
-          {main ? null : <DangerRow label={t('Delete Bot')} confirm={t('Delete {name}?', { name: bot.name })} onConfirm={() => void run('delete-bot', { id: bot.id }, () => openChat(navigation))} />}
-        </Section> : null}
-      </ScrollView>
-    </Screen>
+    <>
+      <Section inset={0} label={t('Character shape')}>
+        <PickGrid columns={5} ids={SHAPES} picked={shape} onPick={id => save({ avatar: { ...bot.avatar, shape: id } })}
+          draw={(id, size) => <Avatar bot={{ ...bot, avatar: { ...bot.avatar, shape: id }, color }} dark={dark} size={size * 0.72} ring={p.card} />} />
+      </Section>
+      <Section inset={0} label={t('Character color')}>
+        <PickGrid columns={6} ids={COLORS} picked={color} onPick={id => save({ color: id })}
+          draw={(id, size) => <View style={{ width: size * 0.52, height: size * 0.52, borderRadius: size, backgroundColor: COLOR_PAINT[id] ?? inkColor(id, dark) }} />} />
+      </Section>
+      <Section inset={0} label={t('Photo')}>
+        <Row label={t('Upload photo')} onPress={() => { void pickPhoto().then(image => { if (image !== null) save({ avatar: { ...bot.avatar, image } }) }) }} />
+        {bot.avatar?.image ? <Row label={t('Remove photo')} onPress={() => save({ avatar: { shape: bot.avatar?.shape } })} /> : null}
+      </Section>
+    </>
   )
 }
 
@@ -697,7 +675,7 @@ function MainBotSettings({ bot, team, writable, run }: { bot: Bot; team: TeamSta
   const onlyMain = main && mainsOf(team).size === 1
   const replacements = (team?.bots ?? []).filter(candidate => candidate.id !== bot.id && candidate.private !== true)
   return (
-    <Section label={t('Main Bot')}>
+    <Section inset={0} label={t('Main Bot')}>
       {onlyMain ? (
         <Row label={t('Main Bot')} hint={t('Can create and change Bots, and runs every group chat.')}
           value={writable && replacements.length > 0 ? t(choosing ? 'Cancel' : 'Change') : undefined}
@@ -755,7 +733,7 @@ function BotRunMode({ bot, team, writable, save }: {
     ])
   }
   return (
-    <Section label={t('Runs on')}>
+    <Section inset={0} label={t('Runs on')}>
       <Row label={label} hint={t(fixed ? 'Manage the sandbox account and its working folder in Godbot Web.'
         : local ? 'Answers through this CLI on your computer, with its own tools and sign-in.'
           : "Answers with a model served by Godbot, with Godbot's tools.")}
@@ -789,7 +767,8 @@ function PickGrid({ columns, ids, picked, onPick, draw }: { columns: number; ids
   return (
     <View onLayout={event => setWidth(event.nativeEvent.layout.width - 24)} style={[styles.grid, { gap }]}>
       {size > 0 ? ids.map(id => (
-        <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: picked === id }} onPress={() => onPick(id)}
+        <Pressable key={id} accessibilityRole="radio" accessibilityLabel={t(id[0].toUpperCase() + id.slice(1))}
+          accessibilityState={{ checked: picked === id }} onPress={() => onPick(id)}
           style={[styles.cell, { width: size, height: size }, picked === id ? { borderColor: p.accent, borderWidth: 2 } : { borderColor: p.line }]}>
           {draw(id, size)}
         </Pressable>
