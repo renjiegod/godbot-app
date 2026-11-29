@@ -9,7 +9,19 @@
 //
 //   node scripts/release-apk.mjs check-signature <apk>
 //   node scripts/release-apk.mjs describe <apk> --commit <sha> [--run-url <url>] [--repo <owner/name>]
-//   node scripts/release-apk.mjs promote --repo <owner/name> --tag <vX.Y.Z> [--dry-run] [--before-tag]
+//   node scripts/release-apk.mjs promote --repo <owner/name> --tag <vX.Y.Z> [--dry-run] [--before-tag] [--no-download]
+//
+// promote --no-download checks the APK and its gzip copy by the SHA-256 GitHub
+// records for the stored assets instead of downloading them: for the release
+// tool's check before it pushes the tag, after it downloaded and verified exactly
+// those bytes (its verification.json names the gzip copy's SHA-256 too). The
+// release workflow runs promote with the download. (The release tool looks for
+// "[--before-tag] [--no-download]" in the usage line above to know a commit's
+// promote takes the flag.)
+//
+// A failed check exits 1. A command that could not finish for another reason,
+// such as GitHub not answering or a download cut short, exits 75 (EX_TEMPFAIL):
+// the release tool runs such a check again.
 //
 // apksigner and aapt2 come from the newest build-tools in ANDROID_HOME (or
 // ANDROID_SDK_ROOT); apksigner needs Java on PATH.
@@ -200,12 +212,20 @@ export function verificationProblems(verified, metadata, pin) {
   return problems
 }
 
+/** The SHA-256 GitHub records for a release asset, or null when it records none. */
+export const recordedDigest = asset => /^sha256:([0-9a-f]{64})$/.exec(String(asset?.digest ?? ''))?.[1] ?? null
+
 /**
  * Publish the draft release for `tag` once its APK, app-metadata.json,
  * verification.json, the gzip copy and the tag agree, or re-check a release that
  * is already published. With `beforeTag` the tag does not have to exist yet.
+ *
+ * With `download: false` the APK is not downloaded: GitHub's recorded SHA-256 for
+ * it must be app-metadata.json's, and the gzip copy's must be the one
+ * verification.json names (the gzip copy is downloaded and unpacked when it names
+ * none). The records and the sidecar are small and always read.
  */
-export async function promote({ repo, tag, dryRun = false, beforeTag = false, cwd = ROOT, gh = runGh, git = runGit, log = message => console.error(message) }) {
+export async function promote({ repo, tag, dryRun = false, beforeTag = false, download = true, cwd = ROOT, gh = runGh, git = runGit, log = message => console.error(message) }) {
   const version = tagVersion(tag)
   const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'))
   if (pkg.version !== version) fail(`${tag} does not match package.json version ${pkg.version}`)
@@ -216,26 +236,42 @@ export async function promote({ repo, tag, dryRun = false, beforeTag = false, cw
   if (matching.length > 1) fail(`${matching.length} releases name ${tag}; delete the stale drafts first`)
   const [release] = matching
   const assetOf = name => release.assets?.find(item => item?.name === name) ?? fail(`The ${tag} release has no ${name}`)
-  const json = name => { try { return JSON.parse(assetDownload(gh, repo, assetOf(name)).toString('utf8')) } catch (error) { return error instanceof ReleaseError ? fail(error.message) : fail(`${name} is not readable JSON`) } }
+  // A download that fails is not a failed check: it leaves this function as is (exit 75).
+  const json = (name) => {
+    const bytes = assetDownload(gh, repo, assetOf(name))
+    try { return JSON.parse(bytes.toString('utf8')) } catch { return fail(`${name} is not readable JSON`) }
+  }
   const metadata = json('app-metadata.json')
   const verified = json('verification.json')
   const apkAsset = assetOf(apkName(version))
-  const bytes = assetDownload(gh, repo, apkAsset)
-  const actual = sha256(bytes)
+  const gzAsset = assetOf(apkAsset.name + '.gz')
+  const recorded = recordedDigest(apkAsset)
+  // The APK's SHA-256: hashed from its bytes, or without the download the one GitHub records.
+  const actual = download ? sha256(assetDownload(gh, repo, apkAsset)) : recorded
   const problems = []
   const expect = (ok, message) => { if (!ok) problems.push(message) }
   expect(metadata?.schema === CANDIDATE_SCHEMA, `app-metadata.json is not a ${CANDIDATE_SCHEMA} record`)
   expect(metadata?.tag === tag && metadata?.versionName === version, `app-metadata.json describes ${metadata?.tag}, not ${tag}`)
   expect(metadata?.certSha256 === pin, `app-metadata.json names the certificate ${metadata?.certSha256}, not the pinned ${pin}`)
   if (release.draft) expect(release.target_commitish === metadata?.commit, `The draft targets ${release.target_commitish}, not ${metadata?.commit}`)
-  expect(actual === metadata?.apk?.sha256, `The release APK's SHA-256 is ${actual}, not app-metadata.json's ${metadata?.apk?.sha256}`)
-  expect(apkAsset.digest === 'sha256:' + actual, `GitHub records ${apkAsset.digest ?? 'no digest'} for ${apkAsset.name}`)
+  if (download) {
+    expect(actual === metadata?.apk?.sha256, `The release APK's SHA-256 is ${actual}, not app-metadata.json's ${metadata?.apk?.sha256}`)
+    expect(recorded === actual, `GitHub records ${apkAsset.digest ?? 'no digest'} for ${apkAsset.name}`)
+  } else {
+    expect(recorded === metadata?.apk?.sha256, `GitHub records ${apkAsset.digest ?? 'no digest'} for ${apkAsset.name}, not app-metadata.json's sha256:${metadata?.apk?.sha256}`)
+  }
   expect(apkAsset.size === metadata?.apk?.size, `${apkAsset.name} has ${apkAsset.size} bytes, not ${metadata?.apk?.size}`)
   const sidecar = assetDownload(gh, repo, assetOf(apkAsset.name + '.sha256')).toString('utf8').trim().split(/\s+/)[0]?.toLowerCase()
   expect(sidecar === actual, `${apkAsset.name}.sha256 does not state the APK's SHA-256`)
-  let unzipped = null
-  try { unzipped = sha256(gunzipSync(assetDownload(gh, repo, assetOf(apkAsset.name + '.gz')), { maxOutputLength: 512 * 1024 * 1024 })) } catch (error) { if (error instanceof ReleaseError) throw error }
-  expect(unzipped === actual, `${apkAsset.name}.gz does not unpack to the APK`)
+  const verifiedGzip = /^[0-9a-f]{64}$/.test(String(verified?.gzip?.sha256 ?? '')) ? verified.gzip.sha256 : null
+  if (download || !verifiedGzip) {
+    const gz = assetDownload(gh, repo, gzAsset)
+    let unzipped = null
+    try { unzipped = sha256(gunzipSync(gz, { maxOutputLength: 512 * 1024 * 1024 })) } catch { /* not gzip: the check below fails */ }
+    expect(unzipped === actual, `${apkAsset.name}.gz does not unpack to the APK`)
+  } else {
+    expect(recordedDigest(gzAsset) === verifiedGzip, `GitHub records ${gzAsset.digest ?? 'no digest'} for ${gzAsset.name}, not the sha256:${verifiedGzip} verification.json names`)
+  }
   problems.push(...verificationProblems(verified, metadata, pin))
   let tagged = ''
   try { tagged = git(['rev-parse', '--verify', '--quiet', 'refs/tags/' + tag + '^{commit}'], cwd) } catch { /* no such tag */ }
@@ -247,25 +283,41 @@ export async function promote({ repo, tag, dryRun = false, beforeTag = false, cw
     if (other !== release && !other?.draft && otherVersion && newer(otherVersion, version)) problems.push(`${other.tag_name} is already published; ${tag} would come out after a newer release`)
   }
   if (problems.length) fail(`${tag} cannot be published:\n- ${problems.join('\n- ')}`)
+  const how = download ? '' : ' (checked by the SHA-256 GitHub records; not downloaded)'
   if (!release.draft) {
-    log(`${tag} is already published with the verified APK ${actual}`)
-    return { tag, published: true, changed: false, metadata }
+    log(`${tag} is already published with the verified APK ${actual}${how}`)
+    return { tag, published: true, changed: false, downloaded: download, metadata }
   }
   if (dryRun) {
-    log(`${tag} is ready to publish (dry run): ${apkAsset.name} ${actual}`)
-    return { tag, published: false, changed: false, metadata }
+    log(`${tag} is ready to publish (dry run): ${apkAsset.name} ${actual}${how}`)
+    return { tag, published: false, changed: false, downloaded: download, metadata }
   }
   gh(['api', '-X', 'PATCH', `repos/${repo}/releases/${release.id}`, '-F', 'draft=false', '-f', `make_latest=${version.includes('-') ? 'false' : 'true'}`])
-  log(`Published ${tag}: ${apkAsset.name} ${actual}`)
-  return { tag, published: true, changed: true, metadata }
+  log(`Published ${tag}: ${apkAsset.name} ${actual}${how}`)
+  return { tag, published: true, changed: true, downloaded: download, metadata }
+}
+
+/**
+ * The exit status for an error: 1 when a check failed or the command was used
+ * wrongly, which another try will not change; 75 (EX_TEMPFAIL) for anything else,
+ * such as GitHub not answering or a download cut short, which may pass on another try.
+ */
+export const exitCode = error => error instanceof ReleaseError ? 1 : 75
+
+function options(rest) {
+  try {
+    return parseArgs({ args: rest, allowPositionals: true, options: {
+      commit: { type: 'string' }, 'run-url': { type: 'string' }, repo: { type: 'string' }, tag: { type: 'string' },
+      'dry-run': { type: 'boolean' }, 'before-tag': { type: 'boolean' }, 'no-download': { type: 'boolean' },
+    } })
+  } catch (error) {
+    fail(error.message)
+  }
 }
 
 export async function main(argv) {
   const [command, ...rest] = argv
-  const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
-    commit: { type: 'string' }, 'run-url': { type: 'string' }, repo: { type: 'string' }, tag: { type: 'string' },
-    'dry-run': { type: 'boolean' }, 'before-tag': { type: 'boolean' },
-  } })
+  const { values, positionals } = options(rest)
   const print = value => process.stdout.write(JSON.stringify(value, null, 2) + '\n')
   const need = (value, flag) => value ?? fail(`${command} needs ${flag}`)
   switch (command) {
@@ -278,7 +330,7 @@ export async function main(argv) {
     case 'describe':
       return print(describe(need(positionals[0], '<apk>'), { commit: values.commit, runUrl: values['run-url'] ?? null, repo: values.repo ?? null }))
     case 'promote': {
-      const { metadata, ...result } = await promote({ repo: need(values.repo, '--repo'), tag: need(values.tag, '--tag'), dryRun: values['dry-run'] === true, beforeTag: values['before-tag'] === true })
+      const { metadata, ...result } = await promote({ repo: need(values.repo, '--repo'), tag: need(values.tag, '--tag'), dryRun: values['dry-run'] === true, beforeTag: values['before-tag'] === true, download: values['no-download'] !== true })
       return print({ ...result, sha256: metadata.apk.sha256, versionCode: metadata.versionCode, commit: metadata.commit })
     }
     default:
@@ -289,6 +341,6 @@ export async function main(argv) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   main(process.argv.slice(2)).catch((error) => {
     console.error(error instanceof ReleaseError ? error.message : error.stack ?? error)
-    process.exitCode = 1
+    process.exitCode = exitCode(error)
   })
 }
