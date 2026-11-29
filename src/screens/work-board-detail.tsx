@@ -7,6 +7,8 @@ import { useTeam, type TeamCtx } from '../team/context.tsx'
 import { t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 import { BoardButton, BoardText, SectionCard, StatusPill, tint, type Catalog, type PlanFields, type Choose } from './work-board-management.tsx'
+import { RelatedRow } from './work-board-parts.tsx'
+import { Markdown } from './chat/markdown.tsx'
 import { useBoardRead } from '../../godbot/shared/work-board.js'
 import { commentRunLabels } from '../../godbot/shared/work-board-discussion-format.js'
 
@@ -33,6 +35,7 @@ type RunLog = { run: Run; events?: LogEvent[]; unavailable?: boolean; omitted?: 
 type FileVersion = { id: string; commentId: string; size: number; at: number; version: number }
 type Artifact = { id: string; name: string; mime: string; versions: FileVersion[] }
 type PlanItem = { id: string; fields?: PlanFields; planning?: Plan; statusId?: string; reviewBlocked?: boolean }
+export type { Audit as PlanAudit }
 const issue = (cause: unknown) => cause instanceof Error ? cause.message : String(cause)
 const stamp = (at: number) => new Date(at).toLocaleString()
 const row = { flexDirection: 'row', flexWrap: 'wrap', gap: 7 } as const
@@ -49,28 +52,12 @@ export async function shareBoardFile(data: FileRef & { bytes: string }) {
   await Sharing.shareAsync(path.uri, { mimeType: data.mime, dialogTitle: data.name })
 }
 
-export function BoardPlanningDetail({ item, readOnly, open, add, annotate, openComment }: {
-  item: PlanItem; catalog?: Catalog; readOnly: boolean; open: (id: string) => void
-  add: () => void; annotate: (description: string) => void; openComment: (id: string, commentId: string) => void
-}) {
+/** Prerequisite and review notices that belong above the work item's sections. */
+export function PlanNotices({ item }: { item: PlanItem }) {
   const { p } = useTheme()
-  const { call } = useTeam()
-  const [audit, setAudit] = useState(false)
-  const [snapshot, setSnapshot] = useState(false)
-  const [error, setError] = useState('')
-  const { fields, planning: plan } = item
-  if (!plan || !fields) return null
-  const related = (title: string, refs: Relation[]) => refs.length ? <View style={{ gap: 6 }}>
-    <Text style={[typeScale.caption, { color: p.ink3, fontWeight: '600' }]}>{t(title)}</Text>
-    <View style={row}>
-      {refs.map(ref => <BoardButton key={ref.id} variant="soft"
-        title={ref.id + ' · ' + ref.title + (ref.stage ? ' · ' + t('Stage') + ' ' + ref.stage : '')} onPress={() => open(ref.id)} />)}
-    </View>
-  </View> : null
-  const hasRelations = plan.parent || plan.prerequisites.length || plan.dependents.length || plan.duplicateOf || plan.duplicates.length
-  const pct = plan.progress.total ? Math.round((100 * plan.progress.completed) / plan.progress.total) : 0
-  return <View style={{ gap: 10 }}>
-    {plan.waiting ? (
+  const plan = item.planning
+  return <>
+    {plan?.waiting ? (
       <View style={{ padding: 11, borderRadius: radius.row, borderLeftWidth: 3, borderLeftColor: p.accent, backgroundColor: tint(p.accent, 0.1) }}>
         <BoardText>{t('Waiting for prerequisites') + ' · ' + plan.waiting}</BoardText>
       </View>
@@ -80,38 +67,80 @@ export function BoardPlanningDetail({ item, readOnly, open, add, annotate, openC
         <BoardText>{t('Evidence must match the current requirements and prerequisites. Request changes before accepting.')}</BoardText>
       </View>
     ) : null}
-    {fields.description ? (
-      <SectionCard
-        title={t('Task description')}
-        right={!readOnly ? <BoardButton compact variant="soft" title={t('Add description annotation')} onPress={() => annotate(fields.description ?? '')} /> : undefined}
-      >
-        <BoardText>{fields.description}</BoardText>
-      </SectionCard>
-    ) : null}
+  </>
+}
+
+/** The task description, rendered as Markdown, with its annotate and edit actions. */
+export function PlanDescription({ item, readOnly, annotate, edit }: {
+  item: PlanItem; readOnly: boolean; annotate: (description: string) => void; edit?: () => void
+}) {
+  const { p } = useTheme()
+  const description = item.fields?.description ?? ''
+  return <SectionCard
+    title={t('Task description')}
+    right={!readOnly ? <View style={row}>
+      {description ? <BoardButton compact variant="soft" title={t('Add description annotation')} onPress={() => annotate(description)} /> : null}
+      {edit ? <BoardButton compact variant="soft" title={t('Edit task description')} onPress={edit} /> : null}
+    </View> : undefined}
+  >
+    {description
+      ? <Markdown text={description} p={p} textColor={p.ink} fontSize={14} lineHeight={21} />
+      : <BoardText faint>{t('No description')}</BoardText>}
+  </SectionCard>
+}
+
+/**
+ * Subtasks with their progress, linked items (prerequisites, dependents, duplicates) and the
+ * source discussion snapshot, as in the desktop drawer.
+ */
+export function PlanStructure({ item, readOnly, open, add, addExisting, addPrerequisite, removePrerequisite, openComment }: {
+  item: PlanItem; readOnly: boolean; open: (id: string) => void; add: () => void
+  addExisting?: () => void; addPrerequisite?: () => void; removePrerequisite?: (id: string) => void
+  openComment: (id: string, commentId: string) => void
+}) {
+  const { p } = useTheme()
+  const { call } = useTeam()
+  const [snapshot, setSnapshot] = useState(false)
+  const [error, setError] = useState('')
+  const { fields, planning: plan } = item
+  if (!plan || !fields) return null
+  const related = (title: string, refs: Relation[], removable = false) => refs.length ? <View style={{ gap: 6 }}>
+    <Text style={[typeScale.caption, { color: p.ink3, fontWeight: '600' }]}>{t(title)}</Text>
+    {refs.map(ref => <RelatedRow key={ref.id} entry={ref} open={open}
+      onRemove={removable && removePrerequisite && fields.blockedBy?.includes(ref.id) ? () => removePrerequisite(ref.id) : undefined} />)}
+  </View> : null
+  const relationCount = plan.prerequisites.length + plan.dependents.length + (plan.duplicateOf ? 1 : 0) + plan.duplicates.length
+  const pct = plan.progress.total ? Math.round((100 * plan.progress.completed) / plan.progress.total) : 0
+  return <View style={{ gap: 10 }}>
     <SectionCard
       title={t('Subtasks')}
       badge={plan.progress.total ? plan.progress.completed + ' / ' + plan.progress.total : undefined}
-      right={!readOnly ? <BoardButton compact variant="soft" title={t('New subtask')} onPress={add} /> : undefined}
+      right={!readOnly ? <View style={row}>
+        <BoardButton compact variant="soft" title={t('New subtask')} onPress={add} />
+        {addExisting ? <BoardButton compact variant="soft" title={t('Add existing item')} onPress={addExisting} /> : null}
+      </View> : undefined}
     >
       {plan.progress.total ? (
         <View style={{ height: 6, borderRadius: 3, backgroundColor: p.bubble, overflow: 'hidden' }}>
           <View style={{ height: 6, borderRadius: 3, backgroundColor: p.green, width: `${pct}%` }} />
         </View>
       ) : null}
-      {plan.children.length ? <View style={row}>
-        {plan.children.map(ref => <BoardButton key={ref.id} variant="soft"
-          title={ref.id + ' · ' + ref.title + (ref.stage ? ' · ' + t('Stage') + ' ' + ref.stage : '')} onPress={() => open(ref.id)} />)}
-      </View> : null}
+      {plan.children.length
+        ? plan.children.map(ref => <RelatedRow key={ref.id} entry={ref} open={open} />)
+        : <BoardText faint>{t('No subtasks yet. Break the work into smaller parts.')}</BoardText>}
     </SectionCard>
-    {hasRelations ? (
-      <SectionCard title={t('Task relationships')}>
-        {related('Parent work item', plan.parent ? [plan.parent] : [])}
-        {related('Waits for', plan.prerequisites)}
+    <SectionCard
+      title={t('Linked items')}
+      badge={relationCount ? String(relationCount) : undefined}
+      right={!readOnly && addPrerequisite ? <BoardButton compact variant="soft" title={t('Add prerequisite')} onPress={addPrerequisite} /> : undefined}
+    >
+      {relationCount ? <>
+        {related('Waits for', plan.prerequisites, true)}
         {related('Blocks', plan.dependents)}
         {related('Duplicate of', plan.duplicateOf ? [plan.duplicateOf] : [])}
         {related('Duplicates', plan.duplicates)}
-      </SectionCard>
-    ) : null}
+      </> : <BoardText faint>{t('Link work items to show what this waits for.')}</BoardText>}
+    </SectionCard>
     {plan.snapshot ? <SectionCard>
       <BoardButton variant="soft" title={t('Source discussion snapshot')} selected={snapshot} onPress={() => setSnapshot(!snapshot)} />
       {snapshot ? <>
@@ -128,19 +157,6 @@ export function BoardPlanningDetail({ item, readOnly, open, add, annotate, openC
           try { await shareBoardFile(await boardFile(call, item.id, file.id, undefined, true)) } catch (cause) { setError(issue(cause)) }
         })()} />)}
       </> : null}
-    </SectionCard> : null}
-    {plan.audit.length ? <SectionCard>
-      <BoardButton variant="soft" title={t('Edit history')} selected={audit} onPress={() => setAudit(!audit)} />
-      {audit ? plan.audit.map(entry => <View key={entry.id} style={{ gap: 5, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: p.line2 }}>
-        <BoardText faint>{stamp(entry.at) + (entry.reason ? ' · ' + entry.reason : '')}</BoardText>
-        {entry.changes.map(change => <BoardText key={change.field}>{t(({
-          description: 'Task description', title: 'Title', criteria: 'Acceptance criteria', priority: 'Priority',
-          labels: 'Labels', startDate: 'Start date', dueDate: 'Due date', statusId: 'Task status',
-          assignee: 'Owner', parent: 'Parent work item', stage: 'Stage', blockedBy: 'Waits for',
-          duplicateOf: 'Duplicate of', customValues: 'Custom property', archived: 'Archived', pendingDispatch: 'Queued',
-        } as Record<string, string>)[change.field] ?? change.field) + '\n' +
-          JSON.stringify(change.before) + '\n→ ' + JSON.stringify(change.after)}</BoardText>)}
-      </View>) : null}
     </SectionCard> : null}
     {error ? <Text style={[typeScale.small, { color: p.danger }]}>{error}</Text> : null}
   </View>

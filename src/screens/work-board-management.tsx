@@ -21,7 +21,11 @@ export type Status = Named & { phase: string; archived?: boolean; revision: numb
 export type Display = { layout: string; groupBy: string }
 export type Filters = Record<string, string>
 export type SavedView = Named & { visibility: 'private' | 'shared'; filters: Filters; display: Display; revision: number }
-export type Catalog = { assignees: (Named & { kind: string })[]; properties: Property[]; statuses: Status[]; views: SavedView[] }
+export type Catalog = {
+  assignees: (Named & { kind: string })[]; properties: Property[]; statuses: Status[]; views: SavedView[]
+  // Labels in use, most used first; hosts before Web 0.2.54 omit it.
+  labels?: { name: string; count: number }[]
+}
 export type PlanFields = {
   description?: string; labels?: string[]; startDate?: string; dueDate?: string; statusId?: string
   assignee?: string; parent?: string; stage?: number; blockedBy?: string[]; duplicateOf?: string
@@ -133,9 +137,11 @@ export function SectionCard({ title, badge, right, children }: {
   )
 }
 
-export function BoardButton({ title, onPress, disabled = false, selected = false, variant = 'secondary', compact = false }: {
+export function BoardButton({ title, onPress, disabled = false, selected = false, variant = 'secondary', compact = false, label }: {
   title: string; onPress: () => void; disabled?: boolean; selected?: boolean
   variant?: 'secondary' | 'primary' | 'soft' | 'danger'; compact?: boolean
+  // A fuller spoken name when the visible title is short ("Edit" → "Edit labels").
+  label?: string
 }) {
   const { p } = useTheme()
   const bg = variant === 'primary'
@@ -166,7 +172,7 @@ export function BoardButton({ title, onPress, disabled = false, selected = false
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={label ?? title}
       accessibilityState={{ disabled, selected }}
       onPress={onPress}
       disabled={disabled}

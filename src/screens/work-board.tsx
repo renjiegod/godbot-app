@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ElementRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ElementRef, type ReactNode } from 'react'
 import {
   BackHandler,
   Pressable,
@@ -21,7 +21,6 @@ import { GearIcon, SearchIcon } from '../ui/icons.tsx'
 import { radius, shadow, useTheme, type as typeScale } from '../ui/tokens.ts'
 import {
   actionNames,
-  activityByAttempt,
   boardInput,
   currentReview,
   defaultFilters,
@@ -31,7 +30,7 @@ import {
   sourceNames,
   useWorkBoard,
 } from '../../godbot/shared/work-board.js'
-import { cardGroups, priorities, timelineBars, viewDisplay } from '../../godbot/shared/work-board-planning.js'
+import { cardGroups, historyEntries, manualStatuses, priorities, timelineBars, viewDisplay } from '../../godbot/shared/work-board-planning.js'
 import {
   BoardButton,
   BoardManagementSheet,
@@ -53,7 +52,9 @@ import {
   type PlanFields,
   type SavedView,
 } from './work-board-management.tsx'
-import { BoardArtifacts, BoardExecutions, BoardPlanningDetail, type Plan } from './work-board-detail.tsx'
+import { BoardArtifacts, BoardExecutions, PlanDescription, PlanNotices, PlanStructure, type Plan } from './work-board-detail.tsx'
+import { CardCounts, HistoryNote, LabelPill, LabelSheet, WorkPicker, type BoardEvent, type HistoryEntry } from './work-board-parts.tsx'
+import { Markdown } from './chat/markdown.tsx'
 
 type Pair = { id: string; name: string }
 type Child = { id: string; target: string; status: string; evidenceRevision: number; evidence: string }
@@ -73,8 +74,12 @@ type Card = {
   startDate?: string
   dueDate?: string
   labels?: string[]
+  // Hosts from Web 0.2.54 add subtask progress and the comment count to card faces.
+  children?: { total: number; done: number }
+  comments?: number
+  lifecycleState?: string
 }
-type Item = Card & {
+type Item = Omit<Card, 'children'> & {
   criteria: string
   fields?: PlanFields
   planning?: Plan
@@ -92,14 +97,7 @@ type Item = Card & {
   eventNext?: number
   pending: (Ref & { id: string; type: string })[]
   dependencies: { id: string; title: string }[]
-  events: {
-    kind: string
-    at: string | number
-    text: string
-    attempt?: number
-    version?: number
-    execution?: Ref
-  }[]
+  events: BoardEvent[]
 }
 type Column = { phase: string; items: Card[]; total: number; next: (number | string)[] | null }
 type Board = { columns: Column[]; counts: Record<string, number>; bots: Pair[]; rooms: Pair[]; readOnly: boolean; catalog?: Catalog }
@@ -123,7 +121,14 @@ const tabNames = { all: 'All work', mine: 'Needs my action', history: 'History' 
 const listNames = (dict: Record<string, string>): [string, string][] =>
   Object.entries(dict).map(([k, v]) => [k, t(v)])
 const pairs = (rows: Pair[]): [string, string][] => rows.map((r) => [r.id, r.name])
-const SECONDARY_OPS = new Set(['edit-fields', 'archive', 'reopen', 'withdraw', 'transfer'])
+// Commands behind "More actions", as in the desktop drawer's menu; lifecycle moves stay visible.
+const MENU_OPS = new Set(['archive', 'transfer', 'cancel'])
+// Sections of the one-page work item, in page order; the bar under the header jumps to them.
+const SECTIONS = ['details', 'discussion', 'runs', 'artifacts'] as const
+type Section = typeof SECTIONS[number]
+const sectionNames: Record<Section, string> = { details: 'Details', discussion: 'Discussion', runs: 'Runs', artifacts: 'Artifacts' }
+type Activity = { filter: 'all' | 'comments' | 'history'; order: 'asc' | 'desc' }
+const activityNames: Record<Activity['filter'], string> = { all: 'All activity', comments: 'Comments only', history: 'History only' }
 const DANGER_OPS = new Set(['reject', 'cancel'])
 
 const styles = StyleSheet.create({
@@ -187,6 +192,7 @@ const styles = StyleSheet.create({
   },
   ownerRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 },
   propGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  propRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   propCell: { width: '46%', minWidth: 130, gap: 3 },
   footer: {
     paddingHorizontal: 14,
@@ -243,7 +249,12 @@ function BoardContent({ route, navigation }: any) {
   const [filters, setFilters] = useState<Filters>({ ...defaultFilters, ...params.filters })
   const [display, setDisplay] = useState<Display>({ layout: 'list', groupBy: 'phase' })
   const [viewId, setViewId] = useState<string>(params.viewId ?? '')
-  const [extra, setExtra] = useState('')
+  const [runsOpen, setRunsOpen] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
+  const [activity, setActivity] = useState<Activity>({ filter: 'all', order: 'asc' })
+  const [labelSheet, setLabelSheet] = useState(false)
+  const [picker, setPicker] = useState<null | 'child' | 'blocker' | 'parent'>(null)
+  const offsets = useRef<Partial<Record<Section, number>>>({})
   const [initialRun, setInitialRun] = useState<string | undefined>(undefined)
   const [quote, setQuote] = useState<string | undefined>(undefined)
   const [selecting, setSelecting] = useState(false)
@@ -254,13 +265,11 @@ function BoardContent({ route, navigation }: any) {
   const loadedView = useRef('')
   const [phase, setPhase] = useState(''),
     [selected, setSelected] = useState<string | null>(params.id ?? null)
-  const [discussion, setDiscussion] = useState(!!params.comment)
+  const [section, setSection] = useState<Section>(params.comment ? 'discussion' : 'details')
   const [commentFocus, setCommentFocus] = useState<string | undefined>(params.comment)
   const detailScroll = useRef<ElementRef<typeof ScrollView>>(null)
   const discussionOffset = useRef(0)
-  const [opts, setOpts] = useState<Options | null>(null),
-    [trail, setTrail] = useState(false)
-  const [expandedAttempt, setExpandedAttempt] = useState<number | null>(null)
+  const [opts, setOpts] = useState<Options | null>(null)
   const [form, setForm] = useState<Form | null>(
     params.seed
       ? {
@@ -284,6 +293,10 @@ function BoardContent({ route, navigation }: any) {
           const saved = JSON.parse(v)
           setFilters({ ...defaultFilters, ...(saved.filters ?? saved), ...params.filters })
           if (saved.display) setDisplay(viewDisplay(saved.display))
+          if (saved.activity) setActivity({
+            filter: ['all', 'comments', 'history'].includes(saved.activity.filter) ? saved.activity.filter : 'all',
+            order: saved.activity.order === 'desc' ? 'desc' : 'asc',
+          })
         }
       })
       .catch(() => {})
@@ -296,13 +309,14 @@ function BoardContent({ route, navigation }: any) {
   }, [prefKey])
   useEffect(() => {
     if (prefsReady)
-      void SecureStore.setItemAsync(prefKey, JSON.stringify({ filters: { ...filters, search: '' }, display })).catch(() => {})
-  }, [filters, display, prefKey, prefsReady])
+      void SecureStore.setItemAsync(prefKey, JSON.stringify({ filters: { ...filters, search: '' }, display, activity })).catch(() => {})
+  }, [filters, display, activity, prefKey, prefsReady])
   const state = useWorkBoard({ call, subscribe: onFeed, online, identity: device, filters, selected })
   useEffect(() => {
     if (state.accessGone) {
       setForm(null)
-      setTrail(false)
+      setPicker(null)
+      setLabelSheet(false)
     }
   }, [state.accessGone])
   const board = state.view as Board | null,
@@ -334,17 +348,22 @@ function BoardContent({ route, navigation }: any) {
       setForm(null)
       return true
     }
+    if (picker || labelSheet) {
+      setPicker(null)
+      setLabelSheet(false)
+      return true
+    }
     if (selected) {
       setSelected(null)
-      setDiscussion(false)
-      setExtra('')
+      setSection('details')
+      setRunsOpen(false)
+      setFilesOpen(false)
       setQuote(undefined)
       setCommentFocus(undefined)
-      setTrail(false)
       return true
     }
     return false
-  }, [opts, toolsOpen, form, selected])
+  }, [opts, toolsOpen, form, selected, picker, labelSheet])
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => navigation.isFocused() && close())
     return () => sub.remove()
@@ -356,13 +375,28 @@ function BoardContent({ route, navigation }: any) {
   const pick = (id: string) => {
     setForm(null)
     setSelected(id)
-    setDiscussion(false)
-    setExtra('')
+    setSection('details')
+    setRunsOpen(false)
+    setFilesOpen(false)
     setInitialRun(undefined)
     setQuote(undefined)
     setCommentFocus(undefined)
-    setTrail(false)
-    setExpandedAttempt(null)
+    setPicker(null)
+    setLabelSheet(false)
+    requestAnimationFrame(() => detailScroll.current?.scrollTo({ y: 0, animated: false }))
+  }
+  // The work item is one page; the bar under the header scrolls to a section and opens
+  // the runs and files when asked for.
+  const jump = (target: Section) => {
+    setSection(target)
+    if (target === 'runs') setRunsOpen(true)
+    if (target === 'artifacts') setFilesOpen(true)
+    setTimeout(() => detailScroll.current?.scrollTo({
+      y: target === 'details' ? 0 : Math.max(0, (offsets.current[target] ?? 0) - 6), animated: true,
+    }), target === 'runs' || target === 'artifacts' ? 120 : 0)
+  }
+  const mark = (target: Section) => (event: { nativeEvent: { layout: { y: number } } }) => {
+    offsets.current[target] = event.nativeEvent.layout.y
   }
   const select = (title: string, options: [string, string][], setter: (v: string) => void, current?: string) =>
     setOpts({
@@ -391,7 +425,7 @@ function BoardContent({ route, navigation }: any) {
     </Text>
   )
   const owner = (id?: string) => board?.bots.find((b) => b.id === id)?.name ?? t('Unassigned')
-  const cardOwner = (card: Card) => card.assignee ? t(assigneeName(card.assignee, board?.catalog)) : owner(card.owner)
+  const cardOwner = (card: Pick<Card, 'assignee' | 'owner'>) => card.assignee ? t(assigneeName(card.assignee, board?.catalog)) : owner(card.owner)
   function start(op: string, base?: Item, child?: Child, seed?: { parent?: string; commentId?: string; title?: string }) {
     const assignee = base?.fields?.assignee
     const customValues = Object.fromEntries(Object.entries(base?.fields?.customValues ?? {})
@@ -441,14 +475,24 @@ function BoardContent({ route, navigation }: any) {
   }
   function openComment(id: string, commentId: string) {
     if (id !== item?.id) pick(id)
-    setExtra('')
-    setDiscussion(true)
     setCommentFocus(commentId)
+    setTimeout(() => jump('discussion'), 60)
   }
   const runPanel = (runId?: string) => {
     setInitialRun(runId)
-    setDiscussion(false)
-    setExtra('runs')
+    jump('runs')
+  }
+  async function quickEdit(patch: Record<string, unknown>) {
+    if (!item) return false
+    return Boolean(await state.act({ op: 'edit-fields', id: item.id, version: item.version, ...patch }, Crypto.randomUUID))
+  }
+  async function editOther(card: { id: string; version: string }, patch: Record<string, unknown>) {
+    return Boolean(await state.act({ op: 'edit-fields', id: card.id, version: card.version, ...patch }, Crypto.randomUUID))
+  }
+  const filterLabel = (label: string) => {
+    update('label', label)
+    setPhase('')
+    if (selected) close()
   }
   const toggle = (card: Card) => setChecked(previous => {
     const next = new Map(previous)
@@ -487,6 +531,11 @@ function BoardContent({ route, navigation }: any) {
       />
     )
   }
+  // Labels in use come from the host catalog; an older host only shows the loaded cards' labels.
+  const labelChoices = useMemo((): [string, string][] => board?.catalog?.labels
+    ? board.catalog.labels.map(entry => [entry.name, entry.name + ' · ' + entry.count])
+    : [...new Set((board?.columns ?? []).flatMap(column => column.items.flatMap(card => card.labels ?? [])))].sort().map(label => [label, label]),
+  [board?.catalog?.labels, board?.columns])
   const resetAll = () => {
     setViewId('')
     setFilters({ ...defaultFilters })
@@ -533,6 +582,29 @@ function BoardContent({ route, navigation }: any) {
     (form.op === 'transfer' && !form.owner) ||
     ((['reject', 'note'].includes(form.op) || !!form.child) && !form.text.trim())
 
+  const history = useMemo(() => item ? historyEntries(item) as HistoryEntry[] : [], [item])
+  const statusChoices = (d: Item): [string, string][] => [
+    ['', t('Default status')],
+    ...Object.entries(manualStatuses as Record<string, { name: string; phase: string }>)
+      .filter(([, status]) => d.source === 'draft' || status.phase === d.phase)
+      .map(([id, status]): [string, string] => [id, t(status.name)]),
+    ...(board?.catalog?.statuses ?? []).filter(status => !status.archived && (d.source === 'draft' || status.phase === d.phase))
+      .map((status): [string, string] => [status.id, status.name]),
+  ]
+  type Edit = { label: string; a11y: string; press: () => void }
+  // An attribute that can be changed in place offers its own edit button, as on the desktop.
+  const editable = (press: () => void, a11y: string): Edit | undefined =>
+    managementSupported.current && !disabled ? { label: t('Edit'), a11y, press } : undefined
+  const property = (label: string, value: ReactNode, edit?: Edit) => (
+    <View style={[styles.propRow, { borderBottomColor: p.line }]}>
+      <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
+        <Text style={[typeScale.caption, { color: p.ink3 }]}>{label}</Text>
+        {value}
+      </View>
+      {edit ? <BoardButton compact variant="soft" title={edit.label} label={edit.a11y} onPress={edit.press} /> : null}
+    </View>
+  )
+
   const renderFormFooter = () => (
     <View style={[styles.footer, { backgroundColor: p.card, borderTopColor: p.line }, shadow(2)]}>
       <View style={{ flex: 1, flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
@@ -543,26 +615,25 @@ function BoardContent({ route, navigation }: any) {
   )
 
   const renderDetailFooter = (d: Item) => {
-    const secondary = d.source !== 'run' ? d.actions.filter(op => SECONDARY_OPS.has(op)) : []
-    const primary = d.source !== 'run' ? d.actions.filter(op => !SECONDARY_OPS.has(op)) : []
+    const secondary = d.source !== 'run' ? d.actions.filter(op => MENU_OPS.has(op)) : []
+    const primary = d.source !== 'run' ? d.actions.filter(op => !MENU_OPS.has(op) && op !== 'edit-fields') : []
+    // Lifecycle moves keep their own buttons; rarer commands sit behind "More actions", like the
+    // desktop drawer's menu. Buttons keep their natural width and wrap instead of squeezing.
     return (
       <View style={[styles.footer, { backgroundColor: p.card, borderTopColor: p.line }, shadow(2)]}>
-        <View style={[styles.row, { flex: 1 }]}>
+        <View style={[styles.row, { flex: 1, justifyContent: 'flex-end' }]}>
           {managementSupported.current ? <BoardButton variant="soft" title={t('Edit work item')} disabled={disabled} onPress={() => start('edit-fields', d)} /> : null}
-          {secondary.map(op => control(name(actionNames, op), () => start(op, d), disabled, false, op))}
+          {secondary.length ? <BoardButton variant="soft" title={t('More actions')} disabled={disabled}
+            onPress={() => select(t('More actions'), secondary.map((op): [string, string] => [op, name(actionNames, op)]), op => start(op, d))} /> : null}
+          {primary.map(op => control(
+            name(actionNames, op),
+            () => start(op, d),
+            disabled,
+            ['dispatch', 'approve', 'complete'].includes(op),
+            op,
+            DANGER_OPS.has(op),
+          ))}
         </View>
-        {primary.length ? (
-          <View style={styles.row}>
-            {primary.map(op => control(
-              name(actionNames, op),
-              () => start(op, d),
-              disabled,
-              ['dispatch', 'approve', 'complete'].includes(op),
-              op,
-              DANGER_OPS.has(op),
-            ))}
-          </View>
-        ) : null}
       </View>
     )
   }
@@ -676,6 +747,7 @@ function BoardContent({ route, navigation }: any) {
                 {filterChip('room', 'All groups', pairs(board?.rooms ?? []))}
                 {filterChip('source', 'All sources', listNames(sourceNames))}
                 {filterChip('section', 'All sections', pairs(team?.sections ?? []))}
+                {filterChip('label', 'Label', labelChoices)}
                 {anyFilter ? <BoardButton compact variant="soft" title={t('Clear filters')} onPress={resetAll} /> : null}
               </ScrollView>
               {selecting ? (
@@ -732,46 +804,37 @@ function BoardContent({ route, navigation }: any) {
               >
                 <View style={[styles.cardStripe, { backgroundColor: tone }]} />
                 <View style={styles.cardBody}>
-                  <View style={styles.cardTop}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <View style={[styles.idChip, { backgroundColor: p.bubble }]}>
-                        <Text style={[typeScale.caption, { color: p.ink2, fontWeight: '600' }]}>{c.id}</Text>
-                      </View>
-                      <Text style={[typeScale.caption, { color: p.ink3 }]}>{name(sourceNames, c.source)}</Text>
-                    </View>
-                    <PriorityBadge priority={c.priority} />
-                  </View>
-                  <Text numberOfLines={2} style={[typeScale.rowName, { color: p.ink, fontWeight: '600' }]}>
+                  <Text numberOfLines={3} style={[typeScale.rowName, { color: p.ink, fontWeight: '600' }]}>
                     {c.title}
                   </Text>
+                  <View style={styles.row}>
+                    <StatusPill phase={c.phase} label={statusText(c, board?.catalog)} />
+                    <PriorityBadge priority={c.priority} />
+                    {(c.labels ?? []).slice(0, 5).map(label => <LabelPill key={label} label={label} compact
+                      onPress={selecting ? undefined : () => filterLabel(label)} />)}
+                    {(c.labels?.length ?? 0) > 5 ? (
+                      <View style={[styles.idChip, { backgroundColor: p.tagBg }]}>
+                        <Text style={[typeScale.caption, { color: p.tagInk }]}>+{(c.labels?.length ?? 0) - 5}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   {c.hint ? (
                     <Text numberOfLines={2} style={[typeScale.small, { color: p.ink2 }]}>
                       {c.hint}
                     </Text>
                   ) : null}
-                  {c.labels?.length || c.dueDate || c.startDate ? (
-                    <View style={styles.row}>
-                      {c.dueDate ? <DateChip value={c.dueDate} phase={c.phase} /> : c.startDate ? <DateChip value={c.startDate} phase={c.phase} prefix="start" /> : null}
-                      {(c.labels ?? []).slice(0, 3).map((tag, i) => (
-                        <View key={i} style={[styles.idChip, { backgroundColor: p.tagBg }]}>
-                          <Text style={[typeScale.caption, { color: p.tagInk }]}>{tag}</Text>
-                        </View>
-                      ))}
-                      {(c.labels?.length ?? 0) > 3 ? (
-                        <View style={[styles.idChip, { backgroundColor: p.tagBg }]}>
-                          <Text style={[typeScale.caption, { color: p.tagInk }]}>+{(c.labels?.length ?? 0) - 3}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  ) : null}
                   <View style={[styles.cardFoot, { borderTopColor: p.line }]}>
-                    <View style={styles.ownerRow}>
+                    <View style={[styles.row, { flexShrink: 1 }]}>
+                      <Text style={[typeScale.caption, { color: p.ink3, fontWeight: '600' }]}>{c.id}</Text>
+                      {c.dueDate ? <DateChip value={c.dueDate} phase={c.phase} /> : c.startDate ? <DateChip value={c.startDate} phase={c.phase} prefix="start" /> : null}
+                      <CardCounts children={c.children} comments={c.comments} />
+                    </View>
+                    <View style={[styles.ownerRow, { flex: 0, flexShrink: 1, maxWidth: '50%' }]}>
                       <OwnerAvatar target={c} bots={team?.bots ?? []} rooms={team?.rooms ?? []} catalog={board?.catalog} size={20} />
                       <Text numberOfLines={1} style={[typeScale.caption, { color: p.ink2, flexShrink: 1 }]}>
                         {cardOwner(c)}
                       </Text>
                     </View>
-                    <StatusPill phase={c.phase} label={statusText(c, board?.catalog)} />
                   </View>
                   {display.layout === 'table' ? line([c.startDate, c.dueDate, name(phaseNames, c.phase)].filter(Boolean).join(' · '), true) : null}
                   {display.layout === 'swimlane' ? line(name(phaseNames, c.phase), true) : null}
@@ -807,7 +870,29 @@ function BoardContent({ route, navigation }: any) {
             title={form ? name(actionNames, form.op) : (item?.id ?? t('Work item'))}
             left={{ label: t('Back'), onPress: close }}
           />
-          <ScrollView ref={detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingTop: 12 }]}>
+          {item && !form ? (
+            <View style={[styles.segTabs, { backgroundColor: p.bubble, marginHorizontal: 14, marginTop: 6 }]} accessibilityRole="tablist">
+              {SECTIONS.filter(entry => managementSupported.current || entry === 'details' || entry === 'discussion').map(entry => {
+                const active = entry === section
+                return (
+                  <Pressable key={entry} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => jump(entry)}
+                    style={[styles.segTab, active && [{ backgroundColor: p.card }, shadow(1), dark && { borderWidth: StyleSheet.hairlineWidth, borderColor: p.line2 }]]}>
+                    <Text style={[typeScale.small, { color: active ? p.ink : p.ink2, fontWeight: active ? '600' : '500' }]}>{t(sectionNames[entry])}</Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          ) : null}
+          <ScrollView ref={detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingTop: 12 }]}
+            scrollEventThrottle={96}
+            onScroll={event => {
+              if (form) return
+              const y = event.nativeEvent.contentOffset.y + 80
+              // The section whose top is nearest above the reading line; sections sit in page order.
+              const current = SECTIONS.filter(entry => entry !== 'details' && (offsets.current[entry] ?? Infinity) <= y)
+                .sort((a, b) => (offsets.current[b] ?? 0) - (offsets.current[a] ?? 0))[0] ?? 'details'
+              if (current !== section) setSection(current)
+            }}>
             {form ? (
               <>
                 {['create', 'edit', 'edit-fields', 'dispatch'].includes(form.op) ? (
@@ -872,169 +957,126 @@ function BoardContent({ route, navigation }: any) {
               </>
             ) : item ? (
               <>
-                <SectionCard>
-                  <View style={styles.row}>
-                    <StatusPill phase={item.phase} label={statusText(item, board?.catalog)} />
-                    <PriorityBadge priority={item.priority} showNormal />
-                    <View style={[styles.idChip, { backgroundColor: p.tagBg }]}>
-                      <Text style={[typeScale.caption, { color: p.tagInk }]}>{name(sourceNames, item.source)}</Text>
+                <View onLayout={mark('details')} style={{ gap: 10 }}>
+                  <SectionCard>
+                    <View style={styles.row}>
+                      <StatusPill phase={item.phase} label={statusText(item, board?.catalog)} />
+                      <PriorityBadge priority={item.priority} showNormal />
+                      <View style={[styles.idChip, { backgroundColor: p.tagBg }]}>
+                        <Text style={[typeScale.caption, { color: p.tagInk }]}>{name(sourceNames, item.source)}</Text>
+                      </View>
                     </View>
-                  </View>
-                  <Text accessibilityRole="header" style={[typeScale.headerTitle, { color: p.ink, fontSize: 19, lineHeight: 26 }]}>
-                    {item.title}
-                  </Text>
-                  <View style={styles.row}>
-                    <OwnerAvatar target={item} bots={team?.bots ?? []} rooms={team?.rooms ?? []} catalog={board?.catalog} size={22} />
-                    <Text style={[typeScale.small, { color: p.ink2, fontWeight: '500' }]}>{cardOwner(item)}</Text>
-                    <Text style={[typeScale.caption, { color: p.ink3, marginLeft: 'auto' }]}>
-                      {new Date(item.updated).toLocaleString()}
+                    <Text accessibilityRole="header" style={[typeScale.headerTitle, { color: p.ink, fontSize: 19, lineHeight: 26 }]}>
+                      {item.title}
                     </Text>
-                  </View>
-                  {item.conversations?.length ? <View style={styles.row}>
-                    {item.conversations.map(ref => <BoardButton key={ref.botId} compact variant="soft"
-                      title={t('Open {name} conversation', { name: ref.name })} onPress={() => original(ref)} />)}
-                  </View> : null}
-                </SectionCard>
-                <View style={[styles.segTabs, { backgroundColor: p.bubble }]} accessibilityRole="tablist">
-                  {(managementSupported.current ? ['Details', 'Discussion', 'Runs', 'Artifacts'] : ['Details', 'Discussion']).map(tab => {
-                    const active = tab === (discussion ? 'Discussion' : extra === 'runs' ? 'Runs' : extra === 'artifacts' ? 'Artifacts' : 'Details')
-                    return (
-                      <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: active }}
-                        onPress={() => {
-                          setDiscussion(tab === 'Discussion')
-                          setExtra(tab === 'Runs' ? 'runs' : tab === 'Artifacts' ? 'artifacts' : '')
-                          setInitialRun(undefined)
-                          if (tab !== 'Discussion') { setCommentFocus(undefined); setQuote(undefined) }
-                        }}
-                        style={[
-                          styles.segTab,
-                          active && [{ backgroundColor: p.card }, shadow(1), dark && { borderWidth: StyleSheet.hairlineWidth, borderColor: p.line2 }],
-                        ]}>
-                        <Text style={[typeScale.small, { color: active ? p.ink : p.ink2, fontWeight: active ? '600' : '500' }]}>{t(tab)}</Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-                <View onLayout={event => { discussionOffset.current = event.nativeEvent.layout.y }}
-                  style={discussion ? undefined : { display: 'none' }}>
-                  {discussionsSupported.current ? (
-                    <WorkBoardDiscussion key={item.id} id={item.id} active={discussion} disabled={disabled} focus={commentFocus}
-                      openExecution={original} openRun={managementSupported.current ? runPanel : undefined} quote={quote}
-                      openComment={commentId => openComment(item.id, commentId)}
-                      createSubtask={managementSupported.current ? entry => start('create', undefined, undefined, {
-                        parent: item.id, commentId: entry.id, title: entry.body.split('\n')[0].slice(0, 110),
-                      }) : undefined}
-                      onScroll={offset => requestAnimationFrame(() =>
-                        detailScroll.current?.scrollTo({ y: discussionOffset.current + offset, animated: false }))}
-                      onCompose={() => setTimeout(() => detailScroll.current?.scrollToEnd({ animated: true }), 150)} />
-                  ) : line(t('Upgrade the paired host to use work item discussions.'), true)}
-                </View>
-                {extra === 'runs' ? <BoardExecutions key={item.id + '/' + initialRun} id={item.id}
-                  initialRun={initialRun} readOnly={disabled} open={original} openComment={openComment}
-                  modify={async change => Boolean(await state.act({ ...change, id: item.id, version: item.version }, Crypto.randomUUID))} /> : null}
-                {extra === 'artifacts' ? <BoardArtifacts key={item.id} id={item.id} choose={select} openComment={openComment} /> : null}
-                <View style={discussion || extra ? { display: 'none' } : { gap: 10 }}>
-                  <SectionCard title={t('Properties')}>
-                    <View style={styles.propGrid}>
-                      <View style={styles.propCell}>
-                        <Text style={[typeScale.caption, { color: p.ink3 }]}>{t('Owner')}</Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <OwnerAvatar target={item} bots={team?.bots ?? []} rooms={team?.rooms ?? []} catalog={board?.catalog} size={18} />
-                          <Text numberOfLines={1} style={[typeScale.small, { color: p.ink, flexShrink: 1 }]}>{cardOwner(item)}</Text>
-                        </View>
-                      </View>
-                      <View style={styles.propCell}>
-                        <Text style={[typeScale.caption, { color: p.ink3 }]}>{t('Task status')}</Text>
-                        <View style={{ alignItems: 'flex-start' }}>
-                          <StatusPill phase={item.phase} label={statusText(item, board?.catalog)} />
-                        </View>
-                      </View>
-                      <View style={styles.propCell}>
-                        <Text style={[typeScale.caption, { color: p.ink3 }]}>{t('Priority')}</Text>
-                        <View style={{ alignItems: 'flex-start' }}>
-                          <PriorityBadge priority={item.priority} showNormal />
-                        </View>
-                      </View>
-                      <View style={styles.propCell}>
-                        <Text style={[typeScale.caption, { color: p.ink3 }]}>{t('Source')}</Text>
-                        <Text style={[typeScale.small, { color: p.ink }]}>{name(sourceNames, item.source)}</Text>
-                      </View>
-                      {item.fields?.startDate ? (
-                        <View style={styles.propCell}>
-                          <Text style={[typeScale.caption, { color: p.ink3 }]}>{t('Start date')}</Text>
-                          <View style={{ alignItems: 'flex-start' }}><DateChip value={item.fields.startDate} phase={item.phase} prefix="start" /></View>
-                        </View>
-                      ) : null}
-                      {item.fields?.dueDate ? (
-                        <View style={styles.propCell}>
-                          <Text style={[typeScale.caption, { color: p.ink3 }]}>{t('Due date')}</Text>
-                          <View style={{ alignItems: 'flex-start' }}><DateChip value={item.fields.dueDate} phase={item.phase} /></View>
-                        </View>
-                      ) : null}
-                      {(board?.catalog?.properties ?? [])
-                        .filter(prop => !prop.archived && item.fields?.customValues && prop.id in item.fields.customValues)
-                        .map(prop => {
-                          const val = item.fields?.customValues?.[prop.id]
-                          const fmt = (v: unknown) => ['person', 'people'].includes(prop.kind) ? assigneeName(String(v), board?.catalog) : String(v)
-                          return (
-                            <View key={prop.id} style={styles.propCell}>
-                              <Text style={[typeScale.caption, { color: p.ink3 }]}>{prop.name}</Text>
-                              <Text style={[typeScale.small, { color: p.ink }]}>{Array.isArray(val) ? val.map(fmt).join(', ') : fmt(val)}</Text>
-                            </View>
-                          )
-                        })}
+                    <View style={styles.row}>
+                      <OwnerAvatar target={item} bots={team?.bots ?? []} rooms={team?.rooms ?? []} catalog={board?.catalog} size={22} />
+                      <Text style={[typeScale.small, { color: p.ink2, fontWeight: '500' }]}>{cardOwner(item)}</Text>
+                      <Text style={[typeScale.caption, { color: p.ink3, marginLeft: 'auto' }]}>
+                        {new Date(item.updated).toLocaleString()}
+                      </Text>
                     </View>
-                    {item.fields?.labels?.length ? (
-                      <View style={[styles.row, { paddingTop: 4 }]}>
-                        {item.fields.labels.map((tag, i) => (
-                          <View key={i} style={[styles.idChip, { backgroundColor: p.tagBg }]}>
-                            <Text style={[typeScale.caption, { color: p.tagInk }]}>{tag}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    ) : null}
+                    {item.conversations?.length ? <View style={styles.row}>
+                      {item.conversations.map(ref => <BoardButton key={ref.botId} compact variant="soft"
+                        title={t('Open {name} conversation', { name: ref.name })} onPress={() => original(ref)} />)}
+                    </View> : null}
                   </SectionCard>
-                  {managementSupported.current ? <BoardPlanningDetail key={item.id} item={item} readOnly={disabled} catalog={board?.catalog}
-                    open={pick} openComment={openComment} annotate={text => { setQuote(text); setDiscussion(true); setExtra('') }}
-                    add={() => start('create', undefined, undefined, { parent: item.id })} /> : null}
-                  <SectionCard title={t('Acceptance criteria')}>
-                    {line(item.criteria || '—')}
-                  </SectionCard>
-                  {item.evidence ? (
-                    <SectionCard title={t('Evidence')} badge={'v' + item.evidenceRevision}>
-                      {line(item.evidence)}
-                      {item.evidenceRefs?.map(ref => <View key={ref}>{line(ref, true)}</View>)}
-                    </SectionCard>
+                  <PlanNotices item={item} />
+                  {item.pending.length ? (
+                    <View style={[styles.row, { padding: 11, borderRadius: radius.row, borderLeftWidth: 3, borderLeftColor: p.star, backgroundColor: tint(p.star, 0.14) }]}>
+                      <Text style={[typeScale.small, { color: p.ink, fontWeight: '600' }]}>{t('Waiting for you')}</Text>
+                      {item.pending.map((entry) => control(
+                        t(entry.type === 'question' ? 'Answer question' : 'Review approval'),
+                        async () => {
+                          if (entry.botId && entry.sessionId)
+                            await call('bot-open-part', { botId: entry.botId, sessionId: entry.sessionId })
+                              .then(() => navigation.push('Chat', { kind: 'bot', id: entry.botId }))
+                              .catch(() => void state.refresh())
+                          else if (entry.roomId) navigation.push('Chat', { kind: 'room', id: entry.roomId })
+                        },
+                        disabled, true, entry.id,
+                      ))}
+                    </View>
                   ) : null}
                   {item.lifecycleState && item.nextActor && !['done', 'cancelled'].includes(item.lifecycleState)
                     ? line(t('Next action by {name}', { name: item.nextActor === 'user' ? t('You')
                       : item.nextActor === 'host' ? 'Godbot' : owner(item.nextActor) }), true)
                     : null}
                   {item.hint &&
-                  ![item.criteria, item.evidence].some((value) => value?.replace(/\s+/g, ' ').startsWith(item.hint)) ? (
+                  ![item.criteria, item.evidence, item.fields?.description].some((value) => value?.replace(/\s+/g, ' ').startsWith(item.hint)) ? (
                     <View style={{ padding: 11, borderRadius: radius.row, borderLeftWidth: 3, borderLeftColor: p.accent, backgroundColor: tint(p.accent, 0.1) }}>
                       {line(item.hint, true)}
                     </View>
                   ) : null}
-                  {(item.pending.length || item.dependencies.length || item.origin || item.execution) ? (
+                  {managementSupported.current ? <PlanDescription item={item} readOnly={disabled}
+                    annotate={text => { setQuote(text); jump('discussion') }}
+                    edit={() => start('edit-fields', item)} /> : null}
+                  <SectionCard title={t('Acceptance criteria')}
+                    right={managementSupported.current && !disabled && !['room', 'run'].includes(item.source)
+                      ? <BoardButton compact variant="soft" title={t('Edit acceptance criteria')} onPress={() => start('edit-fields', item)} />
+                      : undefined}>
+                    {line(item.criteria || '—')}
+                  </SectionCard>
+                  {item.evidence ? (
+                    <SectionCard title={t('Evidence')} badge={'v' + item.evidenceRevision}>
+                      <Markdown text={item.evidence} p={p} textColor={p.ink} fontSize={14} lineHeight={21} />
+                      {item.evidenceRefs?.map(ref => <View key={ref}>{line(ref, true)}</View>)}
+                    </SectionCard>
+                  ) : null}
+                  <SectionCard title={t('Properties')}>
+                    {property(t('Owner'), <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <OwnerAvatar target={item} bots={team?.bots ?? []} rooms={team?.rooms ?? []} catalog={board?.catalog} size={18} />
+                      <Text numberOfLines={1} style={[typeScale.small, { color: p.ink, flexShrink: 1 }]}>{cardOwner(item)}</Text>
+                    </View>, item.source === 'draft'
+                      ? editable(() => select(t('Owner'), [['', t('Unassigned')], ...(board?.catalog?.assignees ?? [])
+                          .map((a): [string, string] => [a.id, a.kind === 'room' ? t('Group') + ' · ' + a.name : t(a.name)])],
+                        assignee => void quickEdit({ assignee }), item.fields?.assignee ?? ''), t('Edit owner'))
+                      : item.actions.includes('transfer') && !disabled
+                        ? { label: t('Transfer'), a11y: t('Transfer assignment'), press: () => start('transfer', item) } : undefined)}
+                    {property(t('Task status'), <View style={{ alignItems: 'flex-start' }}>
+                      <StatusPill phase={item.phase} label={statusText(item, board?.catalog)} />
+                    </View>, statusChoices(item).length > 1
+                      ? editable(() => select(t('Task status'), statusChoices(item), statusId => void quickEdit({ statusId }), item.statusId ?? ''), t('Edit task status'))
+                      : undefined)}
+                    {property(t('Priority'), <View style={{ alignItems: 'flex-start' }}>
+                      <PriorityBadge priority={item.priority} showNormal />
+                    </View>, editable(() => select(t('Priority'), listNames(priorities), v => void quickEdit({ priority: Number(v) }),
+                      String(item.priority ?? 0)), t('Edit priority')))}
+                    {property(t('Labels'), item.fields?.labels?.length
+                      ? <View style={styles.row}>{item.fields.labels.map(label => <LabelPill key={label} label={label} onPress={() => filterLabel(label)} />)}</View>
+                      : <Text style={[typeScale.small, { color: p.ink3 }]}>{t('None')}</Text>,
+                    editable(() => setLabelSheet(true), t('Edit labels')))}
+                    {property(t('Parent work item'), item.planning?.parent
+                      ? <Pressable accessibilityRole="button" onPress={() => pick(item.planning!.parent!.id)}>
+                          <Text style={[typeScale.small, { color: p.accent }]}>{item.planning.parent.id + ' · ' + item.planning.parent.title}</Text>
+                        </Pressable>
+                      : <Text style={[typeScale.small, { color: p.ink3 }]}>{t('None')}</Text>,
+                    editable(() => setPicker('parent'), t('Edit parent work item')))}
+                    {property(t('Dates'), item.fields?.startDate || item.fields?.dueDate
+                      ? <View style={styles.row}>
+                          {item.fields?.startDate ? <DateChip value={item.fields.startDate} phase={item.phase} prefix="start" /> : null}
+                          {item.fields?.dueDate ? <DateChip value={item.fields.dueDate} phase={item.phase} /> : null}
+                        </View>
+                      : <Text style={[typeScale.small, { color: p.ink3 }]}>{t('None')}</Text>,
+                    editable(() => start('edit-fields', item), t('Edit dates')))}
+                    {(board?.catalog?.properties ?? []).filter(prop => !prop.archived).map(prop => {
+                      const val = item.fields?.customValues?.[prop.id]
+                      const fmt = (v: unknown) => ['person', 'people'].includes(prop.kind) ? assigneeName(String(v), board?.catalog) : String(v)
+                      const empty = val == null || val === '' || (Array.isArray(val) && !val.length)
+                      return <View key={prop.id}>{property(prop.name, <Text style={[typeScale.small, { color: empty ? p.ink3 : p.ink }]}>
+                        {empty ? t('None') : Array.isArray(val) ? val.map(fmt).join(', ') : fmt(val)}</Text>,
+                      editable(() => start('edit-fields', item), t('Edit {field}', { field: prop.name })))}</View>
+                    })}
+                    {property(t('Source'), <Text style={[typeScale.small, { color: p.ink }]}>{name(sourceNames, item.source)}</Text>)}
+                  </SectionCard>
+                  {managementSupported.current ? <PlanStructure key={item.id} item={item} readOnly={disabled} open={pick} openComment={openComment}
+                    add={() => start('create', undefined, undefined, { parent: item.id })}
+                    addExisting={() => setPicker('child')} addPrerequisite={() => setPicker('blocker')}
+                    removePrerequisite={id => void quickEdit({ blockedBy: (item.fields?.blockedBy ?? []).filter(entry => entry !== id) })} /> : null}
+                  {((!item.planning && item.dependencies.length) || item.origin || item.execution) ? (
                     <SectionCard title={t('Links & conversations')}>
                       <View style={styles.row}>
-                        {item.pending.map((p) =>
-                          control(
-                            t(p.type === 'question' ? 'Answer question' : 'Review approval'),
-                            async () => {
-                              if (p.botId && p.sessionId)
-                                await call('bot-open-part', { botId: p.botId, sessionId: p.sessionId })
-                                  .then(() => navigation.push('Chat', { kind: 'bot', id: p.botId }))
-                                  .catch(() => void state.refresh())
-                              else if (p.roomId) navigation.push('Chat', { kind: 'room', id: p.roomId })
-                            },
-                            disabled,
-                            true,
-                            p.id,
-                          ),
-                        )}
-                        {item.dependencies.map((d) => <BoardButton key={d.id} variant="soft" title={d.id + ' · ' + d.title} onPress={() => pick(d.id)} />)}
+                        {!item.planning ? item.dependencies.map((d) => <BoardButton key={d.id} variant="soft" title={d.id + ' · ' + d.title} onPress={() => pick(d.id)} />) : null}
                         {item.origin ? <BoardButton variant="soft" title={t('Open source conversation')} onPress={() => original(item.origin)} /> : null}
                         {item.execution ? <BoardButton variant="soft" title={t('Open execution conversation')} onPress={() => original(item.execution)} /> : null}
                       </View>
@@ -1065,49 +1107,60 @@ function BoardContent({ route, navigation }: any) {
                       ))}
                     </SectionCard>
                   ) : null}
-                  {item.events.length ? (
-                    <SectionCard
-                      title={t('Activity')}
-                      badge={String(item.events.length)}
-                      right={<BoardButton compact variant="soft" selected={trail} title={t(trail ? 'Collapse' : 'View')} onPress={() => setTrail(!trail)} />}
-                    >
-                      {trail
-                        ? activityByAttempt(item.events).map((group: { attempt: number; events: Item['events'] }) => (
-                            <View key={group.attempt} style={{ gap: 6 }}>
-                              {group.attempt
-                                ? <BoardButton variant="soft" selected={expandedAttempt === group.attempt}
-                                    title={t('Attempt {number}', { number: group.attempt })}
-                                    onPress={() => setExpandedAttempt(expandedAttempt === group.attempt ? null : group.attempt)} />
-                                : null}
-                              {(!group.attempt || expandedAttempt === group.attempt) &&
-                                group.events.map((e, i) => (
-                                  <View key={i} style={{ gap: 4, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: p.line2 }}>
-                                    {line(
-                                      e.kind +
-                                        ' · ' +
-                                        new Date(e.at).toLocaleString() +
-                                        (e.version ? ' · v' + e.version : ''),
-                                      true,
-                                    )}
-                                    {line(e.text)}
-                                    {e.execution
-                                      ? <BoardButton compact variant="soft" title={t('Open execution conversation')} onPress={() => original(e.execution)} />
-                                      : null}
-                                  </View>
-                                ))}
-                            </View>
-                          ))
-                        : null}
-                      {trail && item.eventNext ? <BoardButton variant="soft" title={t('Earlier activity')} onPress={() => void state.earlier()} /> : null}
-                    </SectionCard>
-                  ) : null}
+                </View>
+                {managementSupported.current ? <View onLayout={mark('runs')}>
+                  <SectionCard title={t('Runs')} right={<BoardButton compact variant="soft" selected={runsOpen}
+                    title={t(runsOpen ? 'Collapse' : 'View')} onPress={() => { setRunsOpen(!runsOpen); if (runsOpen) setInitialRun(undefined) }} />}>
+                    {runsOpen ? <BoardExecutions key={item.id + '/' + initialRun} id={item.id}
+                      initialRun={initialRun} readOnly={disabled} open={original} openComment={openComment}
+                      modify={async change => Boolean(await state.act({ ...change, id: item.id, version: item.version }, Crypto.randomUUID))} /> : null}
+                  </SectionCard>
+                </View> : null}
+                {managementSupported.current ? <View onLayout={mark('artifacts')}>
+                  <SectionCard title={t('Artifacts')} right={<BoardButton compact variant="soft" selected={filesOpen}
+                    title={t(filesOpen ? 'Collapse' : 'View')} onPress={() => setFilesOpen(!filesOpen)} />}>
+                    {filesOpen ? <BoardArtifacts key={item.id} id={item.id} choose={select} openComment={openComment} /> : null}
+                  </SectionCard>
+                </View> : null}
+                <View onLayout={mark('discussion')} style={{ gap: 8 }}>
+                  <View style={{ gap: 6, marginTop: 4 }}>
+                    <Text accessibilityRole="header" style={[typeScale.headerTitle, { color: p.ink }]}>{t('Work activity')}</Text>
+                    <View style={styles.row}>
+                      <BoardButton compact variant="soft" title={t(activityNames[activity.filter])}
+                        onPress={() => select(t('Activity filter'), Object.entries(activityNames).map(([id, label]): [string, string] => [id, t(label)]),
+                          filter => setActivity(old => ({ ...old, filter: filter as Activity['filter'] })), activity.filter)} />
+                      <BoardButton compact variant="soft" title={t(activity.order === 'desc' ? 'Newest first' : 'Oldest first')}
+                        onPress={() => select(t('Activity order'), [['asc', t('Oldest first')], ['desc', t('Newest first')]],
+                          order => setActivity(old => ({ ...old, order: order as Activity['order'] })), activity.order)} />
+                    </View>
+                  </View>
+                  {item.eventNext && activity.filter !== 'comments'
+                    ? <BoardButton variant="soft" title={t('Earlier activity')} onPress={() => void state.earlier()} /> : null}
+                  {discussionsSupported.current ? <View onLayout={event => {
+                    discussionOffset.current = (offsets.current.discussion ?? 0) + event.nativeEvent.layout.y
+                  }}>
+                    <WorkBoardDiscussion key={item.id} id={item.id} active disabled={disabled} focus={commentFocus}
+                      openExecution={original} openRun={managementSupported.current ? runPanel : undefined} quote={quote}
+                      openComment={commentId => openComment(item.id, commentId)}
+                      createSubtask={managementSupported.current ? entry => start('create', undefined, undefined, {
+                        parent: item.id, commentId: entry.id, title: entry.body.split('\n')[0].slice(0, 110),
+                      }) : undefined}
+                      history={history} filter={activity.filter} order={activity.order}
+                      renderNote={note => <HistoryNote entry={note as HistoryEntry} bots={team?.bots ?? []} catalog={board?.catalog} openExecution={original} />}
+                      onScroll={offset => requestAnimationFrame(() =>
+                        detailScroll.current?.scrollTo({ y: discussionOffset.current + offset, animated: false }))}
+                      onCompose={() => setTimeout(() => detailScroll.current?.scrollToEnd({ animated: true }), 150)} />
+                  </View> : <>
+                    {line(t('Upgrade the paired host to use work item discussions.'), true)}
+                    {history.map(note => <HistoryNote key={note.id} entry={note} bots={team?.bots ?? []} catalog={board?.catalog} openExecution={original} />)}
+                  </>}
                 </View>
               </>
             ) : (
               line(t('Loading…'))
             )}
           </ScrollView>
-          {form ? renderFormFooter() : item && !(discussion || extra) ? renderDetailFooter(item) : null}
+          {form ? renderFormFooter() : item ? renderDetailFooter(item) : null}
         </View>
       ) : null}
       {report ? (
@@ -1149,6 +1202,19 @@ function BoardContent({ route, navigation }: any) {
         })}
       />
       <ModalOptionPicker opts={opts} onClose={() => setOpts(null)} />
+      {labelSheet && item ? <LabelSheet value={item.fields?.labels ?? []} catalog={board?.catalog} busy={state.busy}
+        onSave={labels => quickEdit({ labels })} onClose={() => setLabelSheet(false)} /> : null}
+      {picker && item ? <WorkPicker
+        title={t(picker === 'child' ? 'Add existing subtask' : picker === 'blocker' ? 'Add prerequisite' : 'Parent work item')}
+        exclude={[item.id, ...(picker === 'child' ? item.planning?.children.map(child => child.id) ?? []
+          : picker === 'blocker' ? item.planning?.prerequisites.map(entry => entry.id) ?? [] : [])]}
+        onClose={() => setPicker(null)}
+        onChoose={card => void (async () => {
+          const done = picker === 'child' ? await editOther(card, { parent: item.id })
+            : picker === 'blocker' ? await quickEdit({ blockedBy: [...(item.fields?.blockedBy ?? []), card.id] })
+              : await quickEdit({ parent: card.id })
+          if (done) setPicker(null)
+        })()} /> : null}
     </View>
   )
 }
