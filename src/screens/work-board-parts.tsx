@@ -106,6 +106,24 @@ function auditValue(value: unknown, field: string, catalog?: Catalog) {
   return String(value)
 }
 
+// As on the desktop, long text edits name the field and keep both versions behind a toggle.
+const longFields = new Set(['description', 'criteria'])
+function LongChange({ change }: { change: BoardAudit['changes'][number] }) {
+  const { p } = useTheme()
+  const [open, setOpen] = useState(false)
+  const block = [typeScale.small, { color: p.ink, backgroundColor: p.bubble, borderRadius: 7, padding: 8 }]
+  return <View style={{ gap: 5 }}>
+    <View style={parts.row}>
+      <Text style={[typeScale.small, { color: p.ink, fontWeight: '600' }]}>{t(auditFields[change.field] ?? change.field)}</Text>
+      <BoardButton compact variant="soft" title={t(open ? 'Hide changes' : 'Show changes')} onPress={() => setOpen(!open)} />
+    </View>
+    {open ? <>
+      <Text selectable style={[block, { textDecorationLine: 'line-through', color: p.ink3 }]}>{String(change.before ?? '') || '—'}</Text>
+      <Text selectable style={block}>{String(change.after ?? '') || '—'}</Text>
+    </> : null}
+  </View>
+}
+
 /** One system note in the activity stream: a host event or a planning edit. */
 export function HistoryNote({ entry, bots, catalog, openExecution }: {
   entry: HistoryEntry; bots: Bot[]; catalog?: Catalog; openExecution: (ref: WorkConversationRef) => void
@@ -135,6 +153,7 @@ export function HistoryNote({ entry, bots, catalog, openExecution }: {
               {removed.map(label => <LabelPill key={'-' + label} label={label} compact />)}
             </View>
           }
+          if (longFields.has(change.field)) return <LongChange key={change.field} change={change} />
           return <Text key={change.field} style={small}>
             <Text style={{ fontWeight: '600', color: p.ink }}>{t(auditFields[change.field] ?? change.field) + ' '}</Text>
             <Text style={{ textDecorationLine: 'line-through', color: p.ink3 }}>{auditValue(change.before, change.field, catalog)}</Text>
