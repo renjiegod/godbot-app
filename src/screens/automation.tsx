@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
 import * as Crypto from 'expo-crypto'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { openChat } from '../nav/open-chat.ts'
 import { confirmDanger } from '../nav/sheet.tsx'
@@ -11,7 +11,7 @@ import {
 } from '../team/automation.ts'
 import { DEMO, useTeam } from '../team/context.tsx'
 import { t, timeLabel, weekdayShort } from '../ui/i18n.ts'
-import { ChevronRightIcon } from '../ui/icons.tsx'
+import { ChevronRightIcon, ClockIcon } from '../ui/icons.tsx'
 import { type as typeScale, useTheme } from '../ui/tokens.ts'
 import { BackRow, Row, Screen, Section } from './manage.tsx'
 
@@ -102,9 +102,10 @@ function Field({ label, value, onChange, placeholder, multiline = false, number 
 
 type Choice = { id: string; name: string; revision?: number; room?: boolean }
 
-function Editor({ item, initialKind, initialTarget, view, bots, rooms, full, busy, onSave, onCancel }: {
+function Editor({ item, initialKind, initialTarget, view, bots, rooms, fixedTarget, full, busy, onSave, onCancel }: {
   item?: AutomationItem; initialKind: AutomationKind; initialTarget: string; view: AutomationView; bots: Choice[];
-  rooms: Choice[]; full: boolean; busy: boolean; onSave: (fields: AutomationInput) => void; onCancel: () => void
+  rooms: Choice[]; fixedTarget?: AutomationTarget; full: boolean; busy: boolean
+  onSave: (fields: AutomationInput) => void; onCancel: () => void
 }) {
   const { p } = useTheme()
   const original = item?.trigger.kind === 'schedule' ? item.trigger.when : undefined
@@ -134,7 +135,7 @@ function Editor({ item, initialKind, initialTarget, view, bots, rooms, full, bus
   const [problem, setProblem] = useState('')
   const choices: Choice[] = type === 'workflow' ? view.workflows : type === 'task' ? bots : [...bots, ...rooms]
   const pinned = item?.target.kind === 'workflow' && item.target.id === targetId ? item.target : undefined
-  const target = choices.find(choice => choice.id === targetId) ?? pinned
+  const target = fixedTarget ?? choices.find(choice => choice.id === targetId) ?? pinned
   const versions = [...new Set([target?.revision, pinned?.revision].filter((value): value is number => value !== undefined))]
   const targetName = (choice: Choice | AutomationTarget) => 'room' in choice && choice.room ? t('Group · {name}', { name: choice.name }) : choice.name ?? choice.id
   const scheduleKinds = Object.entries(timingLabels).filter(([key]) => full && type === 'message' || !['cron', 'rrule'].includes(key))
@@ -196,14 +197,14 @@ function Editor({ item, initialKind, initialTarget, view, bots, rooms, full, bus
   return <>
     <Section label={t(item ? 'Edit automation' : 'New automation')}>
       <Field label={t('Automation name')} value={title} onChange={setTitle} />
-      {actionKinds.length > 1 ? <Choices label="Action" options={actionKinds.map(([id, name]) => [id, t(name)])} value={type}
+      {!fixedTarget && actionKinds.length > 1 ? <Choices label="Action" options={actionKinds.map(([id, name]) => [id, t(name)])} value={type}
         onPick={id => {
           if (id === type) return
           setType(id as AutomationKind); setTarget(''); setRevision(undefined); setChoosing(false)
           if (id === 'message') setTrigger('schedule')
           else if (kind === 'cron' || kind === 'rrule') setKind('daily')
         }} /> : null}
-      <Row label={t('Target')} value={target ? targetName(target) : t('Choose a target')} onPress={() => setChoosing(!choosing)} />
+      {fixedTarget ? null : <Row label={t('Target')} value={target ? targetName(target) : t('Choose a target')} onPress={() => setChoosing(!choosing)} />}
       {choosing ? [...choices, ...(pinned && !choices.some(choice => choice.id === pinned.id) ? [pinned] : [])].map(choice =>
         <Row key={choice.id} label={targetName(choice)} onPress={() => {
           setTarget(choice.id); setRevision(choice.revision); setChoosing(false)
@@ -303,13 +304,25 @@ function History({ item, open }: { item: AutomationItem; open: (item: Automation
 }
 
 export function Automation({ route, navigation }: any) {
+  return <AutomationPanel navigation={navigation} initialTarget={String(route.params?.botId ?? route.params?.roomId ?? '')} />
+}
+
+type ConversationScope = { id: string; sessionId: string; readOnly?: boolean }
+
+export function AutomationPanel({ navigation, initialTarget = '', conversation }: {
+  navigation: Parameters<typeof openChat>[0] & { goBack: () => void }
+  initialTarget?: string
+  conversation?: ConversationScope
+}) {
   const { p } = useTheme()
   const insets = useSafeAreaInsets()
   const { team, online, call, hello, computer } = useTeam()
   const scope = (computer?.hostDeviceId ?? '') + '/' + (hello?.boot ?? '')
   const focused = useIsFocused()
   const full = hello?.capabilities.includes('unified-automation') === true
-  const initialTarget = String(route.params?.botId ?? route.params?.roomId ?? '')
+  const conversationId = conversation?.id
+  const sessionId = conversation?.sessionId
+  const [open, setOpen] = useState(false)
   const [targetFilter, setTargetFilter] = useState(initialTarget)
   const [filter, setFilter] = useState<AutomationKind | 'all'>('all')
   const [snapshot, setSnapshot] = useState<{ scope: string; data: AutomationView } | null>(null)
@@ -329,7 +342,8 @@ export function Automation({ route, navigation }: any) {
   const read = useCallback(async () => {
     const token = ++seq.current
     try {
-      const response = full ? await call('automation-view') as AutomationView
+      const query = conversationId ? { conversation: { id: conversationId, sessionId } } : undefined
+      const response = full ? await call('automation-view', query) as AutomationView
         : legacyAutomationView(await call('schedules') as Parameters<typeof legacyAutomationView>[0])
       if (seq.current === token) {
         setSnapshot({ scope, data: response })
@@ -338,25 +352,28 @@ export function Automation({ route, navigation }: any) {
     } catch (failure) {
       if (seq.current === token) setLoadError((failure as Error).message)
     }
-  }, [call, full, scope])
+  }, [call, full, scope, conversationId, sessionId])
+  const pollDelay = conversation && !open ? 20000 : 7000
   useEffect(() => {
     if (!focused || !online) return
     let live = true
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
       if (!pending.current) await read()
-      if (live) timer = setTimeout(poll, 7000)
+      if (live) timer = setTimeout(poll, pollDelay)
     }
     void poll()
     return () => { live = false; seq.current++; clearTimeout(timer) }
-  }, [focused, online, read])
+  }, [focused, online, read, pollDelay])
 
   const bots = team?.bots ?? []
   const rooms = (team?.rooms ?? []).map(room => ({ ...room, room: true }))
   const targets = [...bots, ...rooms]
   const names = new Map(targets.map(target => [target.id, target.name]))
-  const writable = online && !team?.readOnly
-  const rows = view?.items.filter(item => (filter === 'all' || item.target.kind === filter) && (!targetFilter || item.target.id === targetFilter))
+  const writable = online && !team?.readOnly && (!conversation || full && !conversation.readOnly)
+  const rows = view?.items.filter(item => conversationId
+    ? item.source === 'message' && item.target.id === conversationId && item.sessionId === sessionId
+    : (filter === 'all' || item.target.kind === filter) && (!targetFilter || item.target.id === targetFilter))
     .sort((a, b) => (a.nextAt == null ? Infinity : new Date(a.nextAt).getTime()) -
       (b.nextAt == null ? Infinity : new Date(b.nextAt).getTime()) || a.title.localeCompare(b.title)) ?? []
   function goToChat(item: AutomationItem, sessionId?: string) {
@@ -364,6 +381,10 @@ export function Automation({ route, navigation }: any) {
     if (!target) return
     const kind = 'room' in target ? 'room' : 'bot'
     const readOnlyPart = kind === 'bot' && sessionId && sessionId !== target.sessionId ? sessionId : undefined
+    if (conversation) {
+      closeConversation()
+      if (conversation.sessionId === sessionId) return
+    }
     openChat(navigation, { kind, id: target.id, readOnlyPart })
   }
   async function mutate(operation: string, item?: AutomationItem, fields?: AutomationInput) {
@@ -373,7 +394,9 @@ export function Automation({ route, navigation }: any) {
     setBusy(true)
     setError('')
     setNotice('')
-    const body = item ? { ...scopeOf(item), operation, ...fields } : fields
+    const body = item ? { ...scopeOf(item), operation, ...fields } : {
+      ...fields, ...(conversationId ? { conversation: { id: conversationId, sessionId } } : {}),
+    }
     const signature = JSON.stringify([scope, operation, body])
     if (attempt.current?.signature !== signature) attempt.current = { signature, id: Crypto.randomUUID() }
     try {
@@ -411,9 +434,22 @@ export function Automation({ route, navigation }: any) {
     setNotice('')
     setEditor(draft)
   }
+  function closeConversation() {
+    setOpen(false)
+    edit(null)
+  }
 
-  return <Screen title="">
-    <BackRow title={t('Automation')} onBack={() => navigation.goBack()} />
+  const summary = rows.find(item => item.status !== 'finished') ?? rows[0]
+  const chip = conversation ? <Pressable accessibilityRole="button" accessibilityLabel={t('Open the scheduled tasks of this chat')}
+    accessibilityState={{ expanded: open }} onPress={() => { edit(null); setOpen(true) }}
+    style={[styles.chip, { backgroundColor: p.card, borderColor: p.line }]}>
+    <ClockIcon size={15} color={p.ink2} />
+    <Text numberOfLines={1} style={[typeScale.small, { color: p.ink, flexShrink: 1 }]}>{summary?.title ?? t('Scheduled task')}</Text>
+    {rows.length > 1 ? <Text style={[typeScale.caption, { color: p.ink2 }]}>+{rows.length - 1}</Text> : null}
+  </Pressable> : null
+  if (conversation && !open) return chip
+  const content = <Screen title="">
+    <BackRow title={t(conversation ? 'Conversation schedules' : 'Automation')} onBack={conversation ? closeConversation : () => navigation.goBack()} />
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
       {error || loadError ? <View style={[styles.actions, styles.message]}>
         <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger }]}>{error || loadError}</Text>
@@ -427,13 +463,14 @@ export function Automation({ route, navigation }: any) {
         <Row label={t('Done')} onPress={() => setIssued(null)} />
       </Section> : null}
       {view && editor ? <Editor key={editor.item?.id ?? 'new'} view={view} item={editor.item} initialTarget={targetFilter || team?.mainBotId || ''}
-        initialKind={filter !== 'all' ? filter : view.available || !full ? 'message' : 'task'} bots={bots} rooms={rooms}
+        initialKind={conversation || (filter === 'all' && (view.available || !full)) ? 'message' : filter === 'all' ? 'task' : filter}
+        fixedTarget={conversation ? { kind: 'message', id: conversation.id } : undefined} bots={bots} rooms={rooms}
         full={full} busy={busy || !writable} onSave={fields => void mutate(editor.item ? 'update' : 'create', editor.item, fields)} onCancel={() => edit(null)} />
         : <>
-          {view && writable && (full || view.available) ? <View style={[styles.actions, styles.message]}>
+          {view && writable && (view.available || full && !conversation) ? <View style={[styles.actions, styles.message]}>
             <Action label={t('New automation')} primary onPress={() => edit({})} />
           </View> : null}
-          {view && full ? <View style={[styles.actions, styles.message]}>
+          {view && full && !conversation ? <View style={[styles.actions, styles.message]}>
             {Object.entries(filterLabels).map(([id, label]) =>
               <Action key={id} label={t(label)} selected={id === filter} onPress={() => setFilter(id as typeof filter)} />)}
           </View> : null}
@@ -442,14 +479,15 @@ export function Automation({ route, navigation }: any) {
             <Action label={t('Clear target filter')} onPress={() => setTargetFilter('')} />
           </View> : null}
           {view && !full && !DEMO ? <Text style={[typeScale.small, styles.message, { color: p.ink2 }]}>
-            {t('Update Godbot on the computer to use Bot assignments and workflows.')}
+            {t(conversation ? 'Update Godbot on the computer to edit scheduled tasks.' : 'Update Godbot on the computer to use Bot assignments and workflows.')}
           </Text> : null}
           {view?.available === false && (filter === 'all' || filter === 'message') ? <Text style={[typeScale.small, styles.message, { color: p.ink2 }]}>
             {t('Switch on Automation tasks on the Plugins page in Settings.')}
           </Text> : null}
           <Section>
             {view === null && !loadError ? <Row label={t(online ? 'Loading…' : 'Offline')} /> : null}
-            {view && rows.length === 0 ? <Row label={t(filter === 'all' && !targetFilter ? 'No automations yet.' : 'No matching automations.')} /> : null}
+            {view && rows.length === 0 ? <Row label={t(conversation ? 'No scheduled tasks in this conversation.'
+              : filter === 'all' && !targetFilter ? 'No automations yet.' : 'No matching automations.')} /> : null}
             {rows.map(item => {
               const key = keyOf(item)
               const shown = key === expanded
@@ -464,7 +502,8 @@ export function Automation({ route, navigation }: any) {
                   onPress={() => setExpanded(shown ? '' : key)} style={({ pressed }) => [styles.row, pressed && { backgroundColor: p.hover }]}>
                   <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                     <Text style={[typeScale.settingsRow, { color: p.ink, fontWeight: '600' }]}>{item.title}</Text>
-                    <Text style={[typeScale.small, { color: p.ink2 }]}>{[t(targetLabels[target.kind]), name, triggerText(item.trigger)].join(' · ')}</Text>
+                    <Text style={[typeScale.small, { color: p.ink2 }]}>{conversation ? triggerText(item.trigger)
+                      : [t(targetLabels[target.kind]), name, triggerText(item.trigger)].join(' · ')}</Text>
                     <Text style={[typeScale.small, { color: item.status === 'overdue' ? p.danger : p.ink2 }]}>
                       {[t(statusLabels[item.status]), item.nextAt != null && t('Next: {time}', { time: stamp(item.nextAt) })].filter(Boolean).join(' · ')}
                     </Text>
@@ -495,12 +534,16 @@ export function Automation({ route, navigation }: any) {
         </>}
     </ScrollView>
   </Screen>
+  return conversation ? <>{chip}<Modal visible={open} animationType="slide" presentationStyle="pageSheet"
+    onRequestClose={closeConversation}>{content}</Modal></> : content
 }
 
 const styles = StyleSheet.create({
   field: { paddingHorizontal: 14, paddingVertical: 10, gap: 5 },
   timing: { flexDirection: 'row', flexWrap: 'wrap' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 },
+  chip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 40, maxWidth: '88%',
+    paddingHorizontal: 11, marginHorizontal: 12, marginBottom: 4, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 11, gap: 12 },
   detail: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 10 },
   record: { gap: 5, alignItems: 'flex-start' },

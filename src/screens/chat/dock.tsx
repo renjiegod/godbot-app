@@ -308,12 +308,16 @@ export function HandoffCard({ handoff, botId, onView, call, p , bare = false }: 
 // What a Bot is doing, above the composer. In a group, `onPress` opens the work of the
 // member it names (the member's work sheet).
 // `note` follows the phrase in a quieter ink: what comes of work that has no turn to time.
-export function DelegatedProgressRow({ work, p }: { work: DelegatedWork; p: Palette }) {
+export function DelegatedProgressRow({ work, p, onOpenTools }: { work: DelegatedWork; p: Palette; onOpenTools?: () => void }) {
   const { activity, detail, milestone } = delegatedProgressLabels(work, t, messageClock)
   return <View testID="delegated-progress" accessibilityLiveRegion="polite" style={styles.delegated}>
     <Text style={[type.small, { color: p.ink }]}>{activity}</Text>
     {milestone ? <Text numberOfLines={3} style={[type.small, { color: p.ink }]}>{milestone}</Text> : null}
     <Text style={[type.caption, { color: p.ink3 }]}>{detail}</Text>
+    {onOpenTools ? <Pressable testID="delegated-tools-live" accessibilityRole="button" onPress={onOpenTools}
+      style={{ minHeight: 36, alignSelf: 'flex-start', justifyContent: 'center' }}>
+      <Text style={[type.small, { color: p.accent }]}>{t('View tool details')}</Text>
+    </Pressable> : null}
   </View>
 }
 

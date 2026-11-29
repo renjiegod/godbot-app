@@ -27,7 +27,7 @@ export function ToolGroupCard({ tools, p, conversation, open, onToggle }: { tool
   </Pressable>
 }
 
-export function ToolCard({ item, p, conversation, open, onToggle }: { item: ChatItem; p: Palette; conversation: boolean; open: boolean; onToggle?: () => void }) {
+export function ToolCard({ item, p, conversation, open, onToggle, scope }: { item: ChatItem; p: Palette; conversation: boolean; open: boolean; onToggle?: () => void; scope?: 'delegated' }) {
   const { call } = useTeam()
   const { botId, sessionId, turn, toolId, status, name, text } = item
   const [detail, setDetail] = useState<Details | null>(null)
@@ -37,13 +37,24 @@ export function ToolCard({ item, p, conversation, open, onToggle }: { item: Chat
   useEffect(() => {
     if (!open || !canOpen) return
     let current = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const live = scope === 'delegated' && (status === 'running' || status === 'pending')
     setDetail(null)
     setFailed(false)
-    void call('chat-tool', { botId, sessionId, turn, toolId }).then(data => {
-      if (current) setDetail(data as Details)
-    }, () => { if (current) setFailed(true) })
-    return () => { current = false }
-  }, [open, canOpen, botId, sessionId, turn, toolId, status, call, retry])
+    const load = async () => {
+      try {
+        const data = await call('chat-tool', { botId, sessionId, turn, toolId, ...(scope ? { scope } : {}) }) as Details
+        if (!current) return
+        setDetail(previous => JSON.stringify(previous) === JSON.stringify(data) ? previous : data)
+        setFailed(false)
+      } catch {
+        if (current) setFailed(true)
+      }
+      if (current && live) timer = setTimeout(() => void load(), 1200)
+    }
+    void load()
+    return () => { current = false; clearTimeout(timer) }
+  }, [open, canOpen, botId, sessionId, turn, toolId, status, scope, call, retry])
   const label = t(statusLabels[status ?? ''] ?? 'Unknown')
   const heading = <>
     <Text numberOfLines={conversation && !open ? 1 : undefined}
@@ -51,6 +62,10 @@ export function ToolCard({ item, p, conversation, open, onToggle }: { item: Chat
     {text ? <Text numberOfLines={open ? undefined : conversation ? 1 : 2} style={[typeScale.caption, styles.target, { color: p.ink2 }]}>{text}</Text> : null}
     {conversation && !open && status === 'completed' ? null
       : <Text style={[typeScale.caption, !conversation && styles.status, { color: status === 'failed' ? p.danger : status === 'running' ? p.accent : p.ink2 }]}>{label}</Text>}
+    {scope === 'delegated' && item.exitCode !== undefined
+      ? <Text style={[typeScale.caption, { color: p.ink2 }]}>{t('Exit code {code}', { code: item.exitCode })}</Text> : null}
+    {scope === 'delegated' && item.durationMs !== undefined
+      ? <Text style={[typeScale.caption, { color: p.ink2 }]}>{t('{seconds} s', { seconds: (item.durationMs / 1000).toFixed(1) })}</Text> : null}
     {conversation && canOpen ? <View style={open ? styles.chevronOpen : undefined}><ChevronRightIcon size={14} color={p.ink2} /></View> : null}
   </>
   return <View style={conversation ? undefined : [styles.card, { borderColor: p.line2 }]}>

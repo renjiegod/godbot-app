@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics'
 import { t, clockLabel, messageClock } from '../../ui/i18n.ts'
 import { CheckIcon } from '../../ui/icons.tsx'
 import { Avatar } from '../../ui/marks.tsx'
-import type { Bot } from '../../connection.ts'
+import type { Bot, DelegatedToolsRef } from '../../connection.ts'
 import { imPlatform } from '../../../godbot/shared/im-platforms.js'
 import { inkColor, radius, type as typeScale, useTheme, type Palette } from '../../ui/tokens.ts'
 import { Markdown, hasBlockContent } from './markdown.tsx'
@@ -33,6 +33,7 @@ export interface ChatItem {
   cause?: string
   restart?: { phase: 'waiting' | 'retry' } | { phase: 'resumed'; turn: number }
   exitCode?: number
+  durationMs?: number
   text?: string
   time?: number
   seq?: number
@@ -73,6 +74,7 @@ export interface ChatItem {
   localId?: string
   // A group line's member turn (mobile.js `workOf`): it opens the member's work sheet.
   work?: LineWork
+  delegatedTools?: DelegatedToolsRef
 }
 
 // Row keys that stay the same when older pages load above or new rows arrive below,
@@ -99,7 +101,7 @@ const dataUri = (value: unknown) => `data:${(value as { mime?: string })?.mime ?
 // One displayItems row (parts.js). Conversation and Flat draw Bot replies on the chat surface.
 // `onOpenWork` opens a group member's work sheet on a turn; `showWork` puts the way into
 // this reply's turn on the row (once per run of one turn's replies, member-work.ts).
-export const Item = memo(function Item({ item, p, layout, maxWidth, inRoom, sessionId, open, onToggle, onLongPress, onOpenFile, onSaveFile, onRetry, onOpenWork, onOpenBoardItem, showWork, stamp, author, admin }: { item: ChatItem; p: Palette; layout: ChatLayout; maxWidth: number; inRoom: boolean; sessionId?: string; open?: boolean; onToggle?: () => void; stamp?: string; author?: Bot; admin?: boolean; onLongPress?: (text: string) => void; onOpenFile?: (file: FileRef) => void; onSaveFile?: (file: FileRef) => void; onRetry?: (localId: string, discard?: boolean) => void; onOpenWork?: (botId: string, at: Partial<LineWork>) => void; onOpenBoardItem?: (id: string) => void; showWork?: boolean }) {
+export const Item = memo(function Item({ item, p, layout, maxWidth, inRoom, sessionId, open, onToggle, onLongPress, onOpenFile, onSaveFile, onRetry, onOpenWork, onOpenBoardItem, onOpenDelegatedTools, showWork, stamp, author, admin }: { item: ChatItem; p: Palette; layout: ChatLayout; maxWidth: number; inRoom: boolean; sessionId?: string; open?: boolean; onToggle?: () => void; stamp?: string; author?: Bot; admin?: boolean; onLongPress?: (text: string) => void; onOpenFile?: (file: FileRef) => void; onSaveFile?: (file: FileRef) => void; onRetry?: (localId: string, discard?: boolean) => void; onOpenWork?: (botId: string, at: Partial<LineWork>) => void; onOpenBoardItem?: (id: string) => void; onOpenDelegatedTools?: (ref: DelegatedToolsRef) => void; showWork?: boolean }) {
   const { dark } = useTheme()
   const conversation = layout === 'conversation'
   const userFill = conversation ? p.conversationUser : p.user
@@ -195,9 +197,14 @@ export const Item = memo(function Item({ item, p, layout, maxWidth, inRoom, sess
     }
     if (round !== undefined) return <Text style={[type.caption, { color: p.ink3, alignSelf: 'center', marginVertical: 4, paddingHorizontal: 12, textAlign: 'center' }]}>{round}</Text>
     const label = { request: t('asked for work'), reply: t('replied'), report: t('reported back'), stopped: t('stopped') }[item.role ?? ''] ?? item.role ?? ''
+    const tools = item.delegatedTools
     return <View style={{ alignSelf: 'center', alignItems: 'center', marginVertical: 4 }}>
       <Text style={[type.caption, { color: p.ink3, paddingHorizontal: 12, textAlign: 'center' }]}>{t('{name} {event}', { name: item.name ?? t('a Bot'), event: label })}</Text>
       {boardLink}
+      {tools && onOpenDelegatedTools ? <Pressable testID="delegated-tools-history" accessibilityRole="button" onPress={() => onOpenDelegatedTools(tools)}
+        style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 8 }}>
+        <Text style={[type.caption, { color: p.accent }]}>{t('View tool details')}</Text>
+      </Pressable> : null}
     </View>
   }
   if (item.kind === 'closed') {

@@ -30,6 +30,7 @@ export interface ProcessRow {
   status?: string
   text?: string
   exitCode?: number
+  activityKind?: string
   durationMs?: number
   parentId?: string
 }
