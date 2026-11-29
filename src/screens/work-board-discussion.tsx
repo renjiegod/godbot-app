@@ -5,7 +5,7 @@ import * as Crypto from 'expo-crypto'
 import { Directory, EncodingType, File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { useTeam } from '../team/context.tsx'
-import { makeBoardCommentLink } from '../team/work-board-link.ts'
+import { makeBoardCommentLink, type WorkConversationRef } from '../team/work-board-link.ts'
 import { BotMentionOptions, useBotMentions } from '../ui/bot-mentions.tsx'
 import { t } from '../ui/i18n.ts'
 import { ChevronDownIcon } from '../ui/icons.tsx'
@@ -15,7 +15,7 @@ import { BoardField } from './work-board-management.tsx'
 import { Markdown } from './chat/markdown.tsx'
 import { useWorkBoardDiscussion } from '../../godbot/shared/work-board-discussion.js'
 import {
-  commentFileCount, commentFileLimit, commentLength,
+  commentActivityLabels, commentFileCount, commentFileLimit, commentLength,
   commentPlan, commentReactions, commentRunLabels, commentModes, quoteRanges,
 } from '../../godbot/shared/work-board-discussion-format.js'
 
@@ -32,6 +32,8 @@ type Comment = {
   authorType: 'bot' | 'person'
   author: string | null
   botId: string | null
+  activity?: keyof typeof commentActivityLabels
+  conversation?: WorkConversationRef
   body: string
   createdAt: number
   editedAt: number | null
@@ -65,7 +67,7 @@ const CommentBody = memo(function CommentBody({ body }: { body: string }) {
 
 export function WorkBoardDiscussion({ id, active, disabled: offline, focus, openExecution, onScroll, onCompose, openRun, openComment, createSubtask, quote }: {
   id: string; active: boolean; disabled: boolean; focus?: string
-  openExecution: (run: Run) => void; onScroll: (offset: number) => void; onCompose: () => void
+  openExecution: (ref: WorkConversationRef) => void; onScroll: (offset: number) => void; onCompose: () => void
   openRun?: (runId: string) => void; openComment: (commentId: string) => void
   createSubtask?: (entry: Comment) => void; quote?: string
 }) {
@@ -220,6 +222,7 @@ export function WorkBoardDiscussion({ id, active, disabled: offline, focus, open
   function comment(entry: Comment) {
     const current = action?.id === entry.id ? action.type : null
     const bot = entry.botId ? team?.bots?.find(b => b.id === entry.botId) : undefined
+    const conversation = entry.conversation
     return (
       <View key={entry.id} style={[styles.comment, shadow(1), {
         borderColor: focus === entry.id ? p.accent : p.line, backgroundColor: p.card,
@@ -235,6 +238,7 @@ export function WorkBoardDiscussion({ id, active, disabled: offline, focus, open
           <Text style={[typeScale.settingsRow, { color: p.ink, fontWeight: '600' }]}>
             {entry.deleted ? t('Deleted comment') : name(entry)}
           </Text>
+          {entry.activity ? muted(t(commentActivityLabels[entry.activity])) : null}
           {muted(new Date(entry.createdAt).toLocaleString())}
           {entry.editedAt ? muted(t('Edited')) : null}
           {entry.resolvedAt ? muted(t('Resolved')) : null}
@@ -260,6 +264,7 @@ export function WorkBoardDiscussion({ id, active, disabled: offline, focus, open
         ))}
         {entry.unmatched ? muted(t('An @mention did not match an available Bot.')) : null}
         <View style={styles.row}>
+          {conversation ? control(t('Open execution conversation'), () => openExecution(conversation)) : null}
           {entry.reactions.map(emoji => control(emoji + ' 1', () => void state.write({
             op: 'react', commentId: entry.id, emoji, active: false,
           }, null), disabled, true, emoji))}

@@ -14,6 +14,7 @@ import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { WorkBoardDiscussion } from './work-board-discussion.tsx'
 import { useTeam } from '../team/context.tsx'
+import type { WorkConversationRef as Ref } from '../team/work-board-link.ts'
 import { SheetHeader } from '../nav/sheet.tsx'
 import { t } from '../ui/i18n.ts'
 import { GearIcon, SearchIcon } from '../ui/icons.tsx'
@@ -55,7 +56,6 @@ import {
 import { BoardArtifacts, BoardExecutions, BoardPlanningDetail, type Plan } from './work-board-detail.tsx'
 
 type Pair = { id: string; name: string }
-type Ref = { botId?: string; roomId?: string; sessionId?: string; messageId?: string; turnId?: number }
 type Child = { id: string; target: string; status: string; evidenceRevision: number; evidence: string }
 type Card = {
   id: string
@@ -86,6 +86,7 @@ type Item = Card & {
   nextActor?: string
   origin?: Ref
   execution?: Ref
+  conversations?: (Ref & { botId: string; name: string })[]
   children: Child[]
   actions: string[]
   eventNext?: number
@@ -430,13 +431,12 @@ function BoardContent({ route, navigation }: any) {
   }
   function original(ref?: Ref) {
     if (!ref) return
+    const member = ref.roomId && ref.botId && ref.sessionId && Number.isSafeInteger(ref.turnId)
     navigation.push('Chat', {
       kind: ref.roomId ? 'room' : 'bot',
       id: ref.roomId || ref.botId,
-      boardPart: ref.sessionId,
-      boardMessage: ref.messageId,
-      boardTurn: ref.turnId,
-      boardReference: true,
+      ...(member ? { boardMember: { roomId: ref.roomId, botId: ref.botId, at: { sessionId: ref.sessionId, turn: ref.turnId } } }
+        : { boardPart: ref.sessionId, boardMessage: ref.messageId, boardTurn: ref.turnId, boardReference: true }),
     })
   }
   function openComment(id: string, commentId: string) {
@@ -890,6 +890,10 @@ function BoardContent({ route, navigation }: any) {
                       {new Date(item.updated).toLocaleString()}
                     </Text>
                   </View>
+                  {item.conversations?.length ? <View style={styles.row}>
+                    {item.conversations.map(ref => <BoardButton key={ref.botId} compact variant="soft"
+                      title={t('Open {name} conversation', { name: ref.name })} onPress={() => original(ref)} />)}
+                  </View> : null}
                 </SectionCard>
                 <View style={[styles.segTabs, { backgroundColor: p.bubble }]} accessibilityRole="tablist">
                   {(managementSupported.current ? ['Details', 'Discussion', 'Runs', 'Artifacts'] : ['Details', 'Discussion']).map(tab => {
