@@ -7,7 +7,7 @@ import * as Sharing from 'expo-sharing'
 import { useTeam } from '../team/context.tsx'
 import { makeBoardCommentLink, type WorkConversationRef } from '../team/work-board-link.ts'
 import { BotMentionOptions, useBotMentions } from '../ui/bot-mentions.tsx'
-import { t } from '../ui/i18n.ts'
+import { hostText, t } from '../ui/i18n.ts'
 import { ChevronDownIcon } from '../ui/icons.tsx'
 import { BotMark } from '../ui/marks.tsx'
 import { radius, shadow, useTheme, type as typeScale } from '../ui/tokens.ts'
@@ -59,7 +59,7 @@ type Page = { entries: Comment[]; root: Comment | null; next: number | null; foc
 const fresh = (): Draft => ({ body: '', parent: null, edit: null, keep: [], files: [], quiet: false })
 const noBots: Bot[] = []
 const name = (entry: Comment) => entry.author ?? t('You')
-const issue = (error: unknown) => error instanceof Error ? error.message : String(error)
+const issue = (error: unknown) => hostText(error instanceof Error ? error.message : String(error))
 
 const CommentBody = memo(function CommentBody({ body }: { body: string }) {
   const { p } = useTheme()
@@ -269,7 +269,7 @@ export function WorkBoardDiscussion({ id, active, disabled: offline, focus, open
         {entry.runs.map(run => (
           <View key={run.id} style={styles.row}>
             {muted((run.name ?? t('Bot')) + ' · ' + t((commentRunLabels as Record<string, string>)[run.state] ?? 'Unknown'))}
-            {run.reason ? muted(run.reason) : null}
+            {run.reason ? muted(hostText(run.reason)) : null}
             {openRun ? control(t('View run'), () => openRun(run.id))
               : run.sessionId ? control(t('Open execution conversation'), () => openExecution(run)) : null}
           </View>
@@ -361,7 +361,7 @@ export function WorkBoardDiscussion({ id, active, disabled: offline, focus, open
   return (
     <View style={[styles.discussion, !active && { display: 'none' }]}>
       {state.readError || state.writeError || error ? <View accessibilityRole="alert" style={styles.row}>
-        <Text style={[typeScale.small, { color: p.danger }]}>{error || state.writeError || state.readError}</Text>
+        <Text style={[typeScale.small, { color: p.danger }]}>{hostText(error || state.writeError || state.readError || '')}</Text>
         {control(t('Refresh'), () => { setError(null); void state.load() }, !online)}
       </View> : null}
       {focus && roots && !roots.focusFound ? muted(t('The linked comment is unavailable.')) : null}

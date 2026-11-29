@@ -155,6 +155,10 @@ export function tappableArea() {
   return area
 }
 
+// UIAutomator reports a node scrolled out of its list's viewport, such as one under a sticky
+// header, with an empty or inverted box; tapping its "center" would hit the header instead.
+const shown = node => node.bounds.x2 > node.bounds.x1 && node.bounds.y2 > node.bounds.y1
+
 /**
  * Swipes the content until `check(nodes)` finds something a tap can reach. A row under
  * the navigation bar is in the dump too, but a tap there lands on the bar: on the Home
@@ -165,12 +169,17 @@ export async function scrollTo(check, what, { swipes = 8 } = {}) {
   const { top, bottom } = tappableArea()
   const x = Math.round(width / 2)
   for (let i = 0; i <= swipes; i += 1) {
-    const found = check(dumpUi().nodes)
+    const nodes = dumpUi().nodes
+    const found = check(nodes.filter(shown))
     const middle = found ? (found.bounds.y1 + found.bounds.y2) / 2 : 0
     if (found && middle >= top + 24 && middle <= bottom - 24) return found
+    // A match the list hides is clipped to the edge it lies beyond: the upper half of the
+    // screen for one above the viewport, the lower half for one below it.
+    const hidden = found ? undefined : check(nodes)
+    const above = found ? middle < top + 24 : hidden && (hidden.bounds.y1 + hidden.bounds.y2) / 2 < height / 2
     // Slow swipes, so the list does not fling past what was found.
-    if (found && middle < top + 24) shell(`input swipe ${x} ${Math.round(height * 0.4)} ${x} ${Math.round(height * 0.6)} 800`)
-    else if (found) shell(`input swipe ${x} ${Math.round(height * 0.6)} ${x} ${Math.round(height * 0.4)} 800`)
+    if (above) shell(`input swipe ${x} ${Math.round(height * 0.4)} ${x} ${Math.round(height * 0.6)} 800`)
+    else if (found || hidden) shell(`input swipe ${x} ${Math.round(height * 0.6)} ${x} ${Math.round(height * 0.4)} 800`)
     else shell(`input swipe ${x} ${Math.round(height * 0.7)} ${x} ${Math.round(height * 0.3)} 400`)
     await sleep(700)
   }
