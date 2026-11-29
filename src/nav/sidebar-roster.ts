@@ -1,4 +1,5 @@
 import type { Bot, Room, TeamState } from '../connection.ts'
+import type { MemberWorkOpen } from '../team/member-work.ts'
 
 export interface ChatTarget {
   kind: 'bot' | 'room'
@@ -8,6 +9,7 @@ export interface ChatTarget {
   boardReference?: boolean
   boardMessage?: string
   boardTurn?: number
+  boardMember?: MemberWorkOpen
 }
 
 export type RosterEntry = { kind: 'bot'; item: Bot } | { kind: 'room'; item: Room }

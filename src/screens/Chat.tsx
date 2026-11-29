@@ -120,9 +120,10 @@ const sameMessage = (item: ChatItem, sent: ChatItem) =>
 // The shared chat body for both shells: an inverted list (newest at the bottom, older
 // pages load as it scrolls up), the pending dock and the composer. `header` is the
 // shell's own (back row or pill).
-export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false, boardPart, boardMessage, boardTurn, boardReference }: {
+export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false, boardPart, boardMessage, boardTurn, boardReference, boardMember }: {
   bot?: Bot; room?: Room; header: React.ReactNode; onMissing?: () => void; sessionReadOnly?: boolean
   boardPart?:string;boardMessage?:string;boardTurn?:number;boardReference?:boolean
+  boardMember?: MemberWorkOpen
 }) {
   const navigation = useNavigation<any>()
   const { team, call, refresh: refreshTeam, computer, hello } = useTeam()
@@ -329,8 +330,8 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const [photos, setPhotos] = useState<{ sessionId: string; refs: ImageRef[]; index: number } | null>(null)
   // A group member's work sheet: the member and the turn it opened on. A host that does
   // not name its members' turns ('member-work') has nothing to open.
-  const [workSheet, setWorkSheet] = useState<MemberWorkOpen | null>(null)
-  useEffect(() => { setWorkSheet(null) }, [chatKey])
+  const [workSheet, setWorkSheet] = useState<MemberWorkOpen | null>(boardMember ?? null)
+  useEffect(() => { setWorkSheet(boardMember ?? null) }, [chatKey, boardMember])
   const memberWork = room !== undefined && hello?.capabilities?.includes('member-work') === true
   const roomIdForWork = room?.id
   const openWork = useCallback((botId: string, at: Partial<LineWork>) => {

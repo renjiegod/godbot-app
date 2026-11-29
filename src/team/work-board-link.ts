@@ -1,5 +1,7 @@
 const route = /^godbot:\/\/work\/(GB-[1-9]\d{0,14})\/comment\/([a-f0-9-]{36})\?host=([A-Za-z0-9_-]{1,160})$/
 
+export type WorkConversationRef = { botId?: string; roomId?: string; sessionId?: string; messageId?: string; turnId?: number }
+
 export function makeBoardCommentLink(id: string, comment: string, host: string) {
   return 'godbot://work/' + id + '/comment/' + comment + '?host=' + encodeURIComponent(host)
 }
