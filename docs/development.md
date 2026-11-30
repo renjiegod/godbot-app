@@ -30,16 +30,16 @@ For encrypted Firebase push, set `GODBOT_GOOGLE_SERVICES_JSON` to your project's
 
 ### Tests and CI
 
-The [CI workflow](../.github/workflows/ci.yml) runs type checking and tests, checks the shared files against their recorded revision, and builds the APK and checksum. Builds of `main` must be signed with the release key from the four signing secrets listed in the workflow (including `GODBOT_ANDROID_KEYSTORE_BASE64` for the keystore): without them, or with an APK that is not signed by the pinned certificate, the build fails instead of falling back to the debug key, and shared files synced from uncommitted desktop changes fail it too. Pull requests build a debug-signed APK, uploaded as `godbot-android-debug-signed`. CI artifacts are not releases.
+The [CI workflow](../.github/workflows/ci.yml) runs type checking and tests, checks the shared files against their recorded revision, and builds a debug-signed APK and checksum for every push and pull request, uploaded as `godbot-android-debug-signed`. A CI build is never a release, and the release key is not kept in GitHub: shared files synced from uncommitted desktop changes fail a build of `main`.
 
 ### Releases
 
-A release APK is built once and the published APK is the one that was verified:
+A release APK is built once and the published APK is the one that was verified. The release tool (godbot-server `release/`, run by the release bot) does every step on the release machine; no GitHub Actions workflow builds, signs or publishes a release.
 
 1. Set `version` in `package.json` (the versionCode follows from it, see `app.config.js`), sync `godbot/` from a committed desktop revision, and merge to `main`.
-2. Run **Release Godbot for Android** ([release.yml](../.github/workflows/release.yml)) from the Actions tab with the commit's full SHA. It builds the release-signed APK and stages it on a draft release with its checksum, the gzip copy the relay serves, and `app-metadata.json` (version, versionCode, signing certificate, SHA-256). It refuses an APK that is not signed with the pinned certificate, whose versionCode does not come after the last release, or whose last release was signed with another key.
-3. The release tool (godbot-server `release/`) verifies the draft APK — its digest, the certificate, the versionCode against GitHub and the relay, an upgrade install over the last public APK on an emulator — and attaches `verification.json` to the draft.
-4. Push the tag that names the version, for example `v0.1.1`, on the candidate's commit. The `promote` job publishes the draft only when the tag, the APK bytes, the `.sha256`, the gzip copy, `app-metadata.json` and `verification.json` agree; it never rebuilds, and a published release is never changed.
+2. `godbot-release candidate android` runs `node scripts/release-apk.mjs build` in a clean checkout of the commit: type checks and tests, the shared files against the dsh-godbot revision they came from, Expo prebuild and Gradle, signed with the release key from the release machine's keychain. It stages the APK on a draft release with its checksum, the gzip copy the relay serves, and `app-metadata.json` (version, versionCode, signing certificate, SHA-256). It refuses an APK that is not signed with the pinned certificate, whose versionCode does not come after the last release, or whose last release was signed with another key.
+3. The release tool verifies the draft APK — its digest, the certificate, the versionCode against GitHub and the relay, an upgrade install over the last public APK on an emulator — and attaches `verification.json` to the draft.
+4. It pushes the tag that names the version, for example `v0.1.1`, on the candidate's commit, then runs `node scripts/release-apk.mjs promote`, which publishes the draft only when the tag, the APK, the `.sha256`, the gzip copy, `app-metadata.json` and `verification.json` agree; it never rebuilds, and a published release is never changed.
 5. The relay's `/app/latest.json` is switched to the published APK last (`godbot-relay app publish` on the relay machine), and read back from `/app/latest.json` and `/download/latest`.
 
 The [end-to-end scripts](../e2e/) require `adb` and an Android emulator. Pairing tests accept `GODBOT_E2E_APK` to override the APK path.
