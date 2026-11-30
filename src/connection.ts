@@ -62,6 +62,7 @@ export interface Bot {
   accountProfileId?: string
   sandboxKind?: string
   capabilities?: string[]
+  disabledSkills?: string[]
   browser?: boolean
   effort?: string
   // Picks for the model's other options by option id (speed and the like); unset ones
