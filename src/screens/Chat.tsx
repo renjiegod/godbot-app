@@ -696,7 +696,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
         </View>
       </Modal>
       <PhotoViewer open={photos} onClose={() => setPhotos(null)} />
-      {memberWork ? <MemberWorkSheet open={workSheet} onClose={() => setWorkSheet(null)} onSwitch={setWorkSheet} /> : null}
+      {memberWork ? <MemberWorkSheet open={workSheet} onClose={() => setWorkSheet(null)} onSwitch={setWorkSheet} onOpenBoardItem={openBoardItem} /> : null}
       {canReadDelegated && toolsRef ? <DelegatedToolsSheet key={JSON.stringify([toolsRef.sessionId, toolsRef.turn])}
         target={toolsRef} onClose={() => setToolSheet(null)} /> : null}
       {taskSheet === chatKey && bot !== undefined && sessionId ? <BackgroundTasksSheet key={sessionId} sessionId={sessionId}

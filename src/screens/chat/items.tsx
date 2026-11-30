@@ -138,7 +138,7 @@ export const Item = memo(function Item({ item, p, layout, maxWidth, inRoom, sess
     ? item.answers.map(answer => [...(answer.selected ?? []), ...(answer.custom ? [answer.custom] : [])].join(', ')).join('\n')
     : bodyJoined
   const longPress = () => { void Haptics.selectionAsync(); onLongPress?.(source) }
-  if (item.kind === 'tool') return <ToolCard item={item} p={p} conversation={conversation} open={open === true} onToggle={onToggle} />
+  if (item.kind === 'tool') return <ToolCard item={item} p={p} conversation={conversation} open={open === true} onToggle={onToggle} onOpenBoardItem={onOpenBoardItem} />
   if (item.kind === 'steps') return <Steps item={item} p={p} conversation={conversation} open={open === true} onToggle={onToggle ?? (() => {})} />
   if (item.kind === 'turn-status') {
     const label = t(item.status === 'stopped' ? 'Turn stopped' : item.status === 'failed' ? 'Turn failed' : 'Turn interrupted')
@@ -172,13 +172,6 @@ export const Item = memo(function Item({ item, p, layout, maxWidth, inRoom, sess
     const line = relayReplyText(item.reply)
     return line ? <Text style={[type.caption, { color: p.ink3, alignSelf: 'center', marginVertical: 4, paddingHorizontal: 12, textAlign: 'center' }]}>{line}</Text> : null
   }
-  const boardId = item.workItemId
-  const boardLink = boardId && onOpenBoardItem
-    ? <Pressable accessibilityRole="button" accessibilityLabel={t('Open work item {id}', { id: boardId })}
-        onPress={() => onOpenBoardItem(boardId)} style={{ paddingVertical: 5, paddingHorizontal: 4 }}>
-        <Text style={[type.caption, { color: p.accent }]}>{boardId}</Text>
-      </Pressable>
-    : null
   if (item.kind === 'event') {
     if (item.role === 'paused') return <Text style={[type.caption, { color: p.ink3, alignSelf: 'center', marginVertical: 4, paddingHorizontal: 12, textAlign: 'center' }]}>{t('Paused after {count} Bot relays. Waiting: {names}', { count: item.ms ?? 0, names: item.text ?? '' })}</Text>
     if (item.role === 'schedule') return <Text style={[type.caption, { color: p.ink3, alignSelf: 'center', marginVertical: 4, paddingHorizontal: 12, textAlign: 'center' }]}>{item.text ? t('Scheduled task: {text}', { text: item.text }) : t('Routine started')}</Text>
@@ -198,9 +191,13 @@ export const Item = memo(function Item({ item, p, layout, maxWidth, inRoom, sess
     if (round !== undefined) return <Text style={[type.caption, { color: p.ink3, alignSelf: 'center', marginVertical: 4, paddingHorizontal: 12, textAlign: 'center' }]}>{round}</Text>
     const label = { request: t('asked for work'), reply: t('replied'), report: t('reported back'), stopped: t('stopped') }[item.role ?? ''] ?? item.role ?? ''
     const tools = item.delegatedTools
+    const boardId = item.workItemId
     return <View style={{ alignSelf: 'center', alignItems: 'center', marginVertical: 4 }}>
       <Text style={[type.caption, { color: p.ink3, paddingHorizontal: 12, textAlign: 'center' }]}>{t('{name} {event}', { name: item.name ?? t('a Bot'), event: label })}</Text>
-      {boardLink}
+      {boardId && onOpenBoardItem ? <Pressable accessibilityRole="button" accessibilityLabel={t('Open work item {id}', { id: boardId })}
+        onPress={() => onOpenBoardItem(boardId)} style={{ paddingVertical: 5, paddingHorizontal: 4 }}>
+        <Text style={[type.caption, { color: p.accent }]}>{boardId}</Text>
+      </Pressable> : null}
       {tools && onOpenDelegatedTools ? <Pressable testID="delegated-tools-history" accessibilityRole="button" onPress={() => onOpenDelegatedTools(tools)}
         style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 8 }}>
         <Text style={[type.caption, { color: p.accent }]}>{t('View tool details')}</Text>
@@ -328,12 +325,11 @@ export const Item = memo(function Item({ item, p, layout, maxWidth, inRoom, sess
       </View>
     )
     // user-message.js: the time under the bubble, after an IM message's platform tag.
-    return stamp || item.via || boardLink ? (
+    return stamp || item.via ? (
       <View style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth }}>
         {bubble}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, marginRight: 2 }}>
           {item.via ? <Text style={[styles.via, { backgroundColor: p.hover, color: p.ink3 }]}>{t('via {platform}', { platform: imPlatform(item.via)?.name ?? item.via })}</Text> : null}
-          {boardLink}
           {stamp ? <Text style={[type.caption, conversation && styles.conversationStamp, { color: conversation ? p.ink2 : p.ink3 }]}>{stamp}</Text> : null}
         </View>
       </View>

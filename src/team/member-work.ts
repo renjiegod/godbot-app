@@ -26,6 +26,7 @@ export interface MemberWorkOpen { roomId: string; botId: string; at: Partial<Lin
 export interface ProcessRow {
   type: 'tool' | 'text' | 'input' | 'error'
   toolId?: string
+  workItemId?: string
   name?: string
   status?: string
   text?: string
@@ -38,7 +39,7 @@ export interface TurnProcess { running: boolean; events: ProcessRow[]; omitted?:
 
 export type ProcessSegment =
   | { type: 'tools'; key: string; rows: ProcessRow[] }
-  | { type: 'text' | 'input' | 'error'; key: string; row: ProcessRow }
+  | { type: ProcessRow['type']; key: string; row: ProcessRow }
 
 /** The turn a group line or a live work entry names, or undefined when it names none. */
 export function workAt(value: unknown): WorkAt | undefined {
@@ -104,11 +105,11 @@ export function processEntries(items: { id?: string; kind?: string; botId?: stri
 export function processSegments(rows: ProcessRow[] | undefined): ProcessSegment[] {
   const segments: ProcessSegment[] = []
   for (const [index, row] of (Array.isArray(rows) ? rows : []).entries()) {
-    if (row?.type === 'tool') {
+    if (row?.type === 'tool' && !row.workItemId) {
       const last = segments.at(-1)
       if (last?.type === 'tools') last.rows.push(row)
       else segments.push({ type: 'tools', key: `tools:${row.toolId ?? index}`, rows: [row] })
-    } else if ((row?.type === 'text' || row?.type === 'input' || row?.type === 'error') && typeof row.text === 'string' && row.text !== '') {
+    } else if (row?.type === 'tool' || ((row?.type === 'text' || row?.type === 'input' || row?.type === 'error') && typeof row.text === 'string' && row.text !== '')) {
       segments.push({ type: row.type, key: `${row.type}:${index}`, row })
     }
   }

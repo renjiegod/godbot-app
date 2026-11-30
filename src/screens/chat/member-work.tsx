@@ -88,10 +88,13 @@ export function useNow(on: boolean) {
   return now
 }
 
-export function MemberWorkSheet({ open, onClose, onSwitch }: { open: MemberWorkOpen | null; onClose: () => void; onSwitch: (next: MemberWorkOpen) => void }) {
+export function MemberWorkSheet({ open, onClose, onSwitch, onOpenBoardItem }: {
+  open: MemberWorkOpen | null; onClose: () => void; onSwitch: (next: MemberWorkOpen) => void; onOpenBoardItem: (id: string) => void
+}) {
   const { p } = useTheme()
   return <ProcessSheet title={t('Work process')} visible={open !== null} onClose={onClose}>
-    {open !== null ? <MemberWork key={`${open.roomId}:${open.botId}`} open={open} onSwitch={onSwitch} onClose={onClose} p={p} /> : null}
+    {open !== null ? <MemberWork key={`${open.roomId}:${open.botId}`} open={open} onSwitch={onSwitch} onClose={onClose} p={p}
+      onOpenBoardItem={id => { onClose(); onOpenBoardItem(id) }} /> : null}
   </ProcessSheet>
 }
 
@@ -153,7 +156,9 @@ export function DelegatedToolsSheet({ target, onClose }: { target: DelegatedTool
   </ProcessSheet>
 }
 
-function MemberWork({ open, onSwitch, onClose, p }: { open: MemberWorkOpen; onSwitch: (next: MemberWorkOpen) => void; onClose: () => void; p: Palette }) {
+function MemberWork({ open, onSwitch, onClose, p, onOpenBoardItem }: {
+  open: MemberWorkOpen; onSwitch: (next: MemberWorkOpen) => void; onClose: () => void; p: Palette; onOpenBoardItem: (id: string) => void
+}) {
   const { dark } = useTheme()
   const { team, call, refresh } = useTeam()
   const { roomId, botId, at } = open
@@ -249,16 +254,16 @@ function MemberWork({ open, onSwitch, onClose, p }: { open: MemberWorkOpen; onSw
         }}
         onContentSizeChange={() => { if (stick.current && running) body.current?.scrollToEnd({ animated: false }) }}>
         {target === null ? null : (
-          <Process key={`${target.sessionId}:${target.turn}`} botId={botId} target={target} reading={process} p={p} />
+          <Process key={`${target.sessionId}:${target.turn}`} botId={botId} target={target} reading={process} p={p} onOpenBoardItem={onOpenBoardItem} />
         )}
       </ScrollView>
     </>
   )
 }
 
-function Process({ botId, target, reading, p }: {
+function Process({ botId, target, reading, p, onOpenBoardItem }: {
   botId: string; target: { sessionId: string; turn: number; running: boolean }
-  reading: { data?: TurnProcess; failed: boolean; reload: () => void }; p: Palette
+  reading: { data?: TurnProcess; failed: boolean; reload: () => void }; p: Palette; onOpenBoardItem: (id: string) => void
 }) {
   const [openRuns, setOpenRuns] = useState<Record<string, boolean>>({})
   const [openCalls, setOpenCalls] = useState<Record<string, boolean>>({})
@@ -282,8 +287,14 @@ function Process({ botId, target, reading, p }: {
   const newest = segments.findLastIndex(segment => segment.type === 'tools')
   const item = (row: ProcessRow): ChatItem => ({
     kind: 'tool', botId, sessionId: target.sessionId, turn: target.turn, toolId: row.toolId,
-    status: shownStatus(row.status, live), name: row.name || t('Tool call'), text: row.text,
+    status: shownStatus(row.status, live), name: row.name || t('Tool call'), text: row.text, workItemId: row.workItemId,
   })
+  const tool = (row: ChatItem, key: string, child: boolean) => (
+    <View key={key} style={child ? styles.child : undefined}>
+      <ToolCard item={row} p={p} conversation open={openCalls[key] === true}
+        onToggle={() => setOpenCalls(prev => ({ ...prev, [key]: !prev[key] }))} onOpenBoardItem={onOpenBoardItem} />
+    </View>
+  )
   return (
     <View style={{ gap: 6 }}>
       {data.omitted !== undefined && data.omitted > 0
@@ -291,6 +302,7 @@ function Process({ botId, target, reading, p }: {
         : null}
       {segments.map((segment, index) => {
         if (segment.type !== 'tools') {
+          if (segment.type === 'tool') return tool(item(segment.row), segment.key, segment.row.parentId !== undefined)
           if (segment.type === 'input') return <TaskInput key={segment.key} text={segment.row.text ?? ''} p={p} />
           if (segment.type === 'error') return <Text key={segment.key} accessibilityRole="alert" style={[typeScale.small, { color: p.danger }]}>{segment.row.text}</Text>
           return (
@@ -306,11 +318,7 @@ function Process({ botId, target, reading, p }: {
         return (
           <View key={segment.key}>
             <ToolGroupCard tools={rows} p={p} conversation open={shown} onToggle={() => setOpenRuns(prev => ({ ...prev, [segment.key]: !shown }))} />
-            {shown ? rows.map(row => (
-              <View key={row.key} style={row.child ? styles.child : undefined}>
-                <ToolCard item={row.item} p={p} conversation open={openCalls[row.key] === true} onToggle={() => setOpenCalls(prev => ({ ...prev, [row.key]: !prev[row.key] }))} />
-              </View>
-            )) : null}
+            {shown ? rows.map(row => tool(row.item, row.key, row.child)) : null}
           </View>
         )
       })}

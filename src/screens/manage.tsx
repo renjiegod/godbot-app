@@ -911,7 +911,8 @@ export function GroupDetails({ route, navigation }: any) {
           </>
         )}
       </ScrollView>
-      {memberWork ? <MemberWorkSheet open={workSheet} onClose={() => setWorkSheet(null)} onSwitch={setWorkSheet} /> : null}
+      {memberWork ? <MemberWorkSheet open={workSheet} onClose={() => setWorkSheet(null)} onSwitch={setWorkSheet}
+        onOpenBoardItem={id => navigation.navigate('WorkBoard', { id })} /> : null}
     </Screen>
   )
 }

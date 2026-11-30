@@ -10,10 +10,10 @@ export function groupToolRows(rows: ItemRow[]): ChatRow[] {
     const first = rows[start]
     const { kind, sessionId, turn } = first.item
     let end = start + 1
-    if (kind === 'tool' && turn !== undefined) {
+    if (kind === 'tool' && turn !== undefined && !first.item.workItemId) {
       while (end < rows.length) {
         const next = rows[end].item
-        if (next.kind !== 'tool' || next.sessionId !== sessionId || next.turn !== turn) break
+        if (next.kind !== 'tool' || next.workItemId || next.sessionId !== sessionId || next.turn !== turn) break
         end++
       }
     }

@@ -22,3 +22,11 @@ test('keeps the group key as live calls arrive and settle', () => {
   const [appended] = groupToolRows([first, { ...second, item: { ...second.item, status: 'completed' } }, tool('3')])
   assert.equal(group.key, appended.key)
 })
+
+test('a tool receipt with a card stays visible between folded calls', () => {
+  const [before, opening, after, last] = [tool('before'), tool('open'), tool('after'), tool('last')]
+  const receipt = { ...opening, item: { ...opening.item, name: 'work_open', workItemId: 'GB-109' } }
+  assert.deepEqual(groupToolRows([before, receipt, after, last]), [
+    before, receipt, { key: 'tools:after', tools: [after, last] },
+  ])
+})
