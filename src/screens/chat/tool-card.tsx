@@ -71,19 +71,23 @@ export function ToolCard({ item, p, conversation, open, onToggle, scope, onOpenB
       ? <Text style={[typeScale.caption, { color: p.ink2 }]}>{t('{seconds} s', { seconds: (item.durationMs / 1000).toFixed(1) })}</Text> : null}
     {conversation && canOpen ? <View style={open ? styles.chevronOpen : undefined}><ChevronRightIcon size={14} color={p.ink2} /></View> : null}
   </>
+  const linked = workItemId && onOpenBoardItem
+  const headingStyle = [styles.heading, conversation && styles.inlineHeading, linked ? styles.workHeading : undefined]
+  const callHeading = canOpen
+    ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+        accessibilityLabel={[name, text, label].filter(Boolean).join(', ')}
+        style={({ pressed }) => [...headingStyle, pressed && { backgroundColor: p.hover }]} onPress={onToggle}>{heading}</Pressable>
+    : <View style={headingStyle}>{heading}</View>
   return <View style={conversation ? undefined : [styles.card, { borderColor: p.line2 }]}>
-    <View style={styles.toolHeader}>
-      {canOpen
-        ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-            accessibilityLabel={[name, text, label].filter(Boolean).join(', ')}
-            style={({ pressed }) => [styles.heading, styles.toolTitle, conversation && styles.inlineHeading, pressed && { backgroundColor: p.hover }]}
-            onPress={onToggle}>{heading}</Pressable>
-        : <View style={[styles.heading, styles.toolTitle, conversation && styles.inlineHeading]}>{heading}</View>}
-      {workItemId && onOpenBoardItem ? <Pressable accessibilityRole="button" accessibilityLabel={t('Open work item {id}', { id: workItemId })}
-        onPress={() => onOpenBoardItem(workItemId)} style={({ pressed }) => [styles.workLink, pressed && { backgroundColor: p.hover }]}>
-        <Text style={[typeScale.caption, { color: p.accent }]}>{workItemId}</Text>
-      </Pressable> : null}
-    </View>
+    {workItemId && onOpenBoardItem ? (
+      <View style={styles.toolHeader}>
+        {callHeading}
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Open work item {id}', { id: workItemId })}
+          onPress={() => onOpenBoardItem(workItemId)} style={({ pressed }) => [styles.workLink, pressed && { backgroundColor: p.hover }]}>
+          <Text style={[typeScale.caption, { color: p.accent }]}>{workItemId}</Text>
+        </Pressable>
+      </View>
+    ) : callHeading}
     {open && canOpen ? <View style={[styles.body, { borderColor: p.line }, conversation && [styles.inlineBody, { backgroundColor: p.card }]]}>
       {failed ? <Text accessibilityRole="button" onPress={() => setRetry(n => n + 1)} style={{ color: p.accent }}>{t('Retry')}</Text>
         : detail === null ? <Text style={{ color: p.ink2 }}>{t('Loading…')}</Text>
@@ -102,8 +106,8 @@ export function ToolCard({ item, p, conversation, open, onToggle, scope, onOpenB
 const styles = StyleSheet.create({
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 9, marginVertical: 3 },
   heading: { minHeight: 44, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', paddingHorizontal: 10, paddingVertical: 7, gap: 7 },
-  toolHeader: { flexDirection: 'row', alignItems: 'flex-start' },
-  toolTitle: { flex: 1, minWidth: 0 },
+  toolHeader: { flexDirection: 'row', alignItems: 'center' },
+  workHeading: { flexShrink: 1, minWidth: 0 },
   workLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8, borderRadius: 6 },
   inlineHeading: { paddingHorizontal: 6, paddingVertical: 4, borderRadius: 6, gap: 6 },
   chevronOpen: { transform: [{ rotate: '90deg' }] },
