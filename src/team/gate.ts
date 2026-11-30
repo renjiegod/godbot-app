@@ -8,7 +8,7 @@ export const GATED = new Set([
   'secret-set', 'secret-update', 'secret-delete', 'secret-allow',
   'connector-connect', 'connector-disconnect', 'connector-retry',
   'connector-client', 'connector-sign-in-code',
-  'capability-save', 'capability-delete', 'capability-approve', 'bot-capability',
+  'capability-save', 'capability-delete', 'capability-approve', 'bot-capability', 'bot-skill-set',
   'update-install', 'dsh-update-install',
   // Signs a CLI on the computer in to an account (local-sign-in.ts).
   'local-agent-login-start',

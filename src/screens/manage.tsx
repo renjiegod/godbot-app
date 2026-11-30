@@ -286,6 +286,7 @@ function BotDetailsContent({ bot, team, writable, hasFailover, hasSectionContext
               : <Row label={t('Configure failover')} onPress={() => setFailoverOpen(true)} />)}
             {bot.failoverHistory?.map(row => <FailoverActivity key={row.id} row={row} navigation={navigation} />)}
           </Section> : null}
+          {bot.disabledSkills !== undefined ? <BotSkills bot={bot} run={run} writable={writable} /> : null}
           <BotCapabilities bot={bot} team={team} run={run} writable={writable} openLibrary={() => navigation.navigate('SharedCapabilities')} />
           <DetailAbout bot={bot} writable={writable} onSave={instructions => save({ instructions })} />
           <Section inset={0} label={t('Privacy')}>
@@ -617,6 +618,46 @@ function AutomationSummary({ bot, onOpen }: { bot: Bot; onOpen: () => void }) {
       <Text style={[typeScale.small, { color: p.ink2 }]}>{t('View automations for this Bot')}</Text>
     </Pressable>
   </>
+}
+
+type PersonalSkill = { name: string; description: string }
+
+function BotSkills({ bot, run, writable }: { bot: Bot; run: ManageWrite; writable: boolean }) {
+  const { call, online } = useTeam()
+  const focused = useIsFocused()
+  const [skills, setSkills] = useState<PersonalSkill[] | false | null>(null)
+  const [request, refresh] = useState(0)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (!focused || !online) return
+    let current = true
+    call('bot-skills', { botId: bot.id }).then(items => {
+      if (current) setSkills(items as PersonalSkill[])
+    }, () => {
+      if (current) setSkills(false)
+    })
+    return () => { current = false }
+  }, [call, focused, online, bot.id, request])
+  const change = async (name: string, enabled: boolean) => {
+    setSaving(true)
+    try { await run('bot-skill-set', { botId: bot.id, name, enabled }) }
+    finally { setSaving(false) }
+  }
+  const hint = skills === false || (!online && skills === null) ? t('Could not load personal skills.')
+    : skills === null ? t('Loading…')
+      : skills.length === 0 ? t('Ask this Bot to save a personal skill, or add a SKILL.md on the host.') : undefined
+  return (
+    <Section inset={0} label={t('Personal skills')}>
+      {hint ? <Row label={hint} /> : null}
+      {skills && skills.map(skill => (
+        <SwitchRow key={skill.name} label={skill.name} hint={skill.description}
+          on={!bot.disabledSkills?.includes(skill.name)} disabled={!writable || saving}
+          onChange={enabled => void change(skill.name, enabled)} />
+      ))}
+      <Row label={t('Refresh skills')} disabled={!online || skills === null || saving}
+        onPress={() => { setSkills(null); refresh(value => value + 1) }} />
+    </Section>
+  )
 }
 
 // The desktop's BotCapabilitiesCard: packs first, then by name; a switch per
