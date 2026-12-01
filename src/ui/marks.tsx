@@ -3,6 +3,7 @@ import { SvgXml } from 'react-native-svg'
 import { characterMarkup, lookOf, MAIN_LOOK, MASK_ID, shapeOf } from '../../godbot/client/team-ui/characters.js'
 import { INKS } from '../../godbot/client/team-ui/inks.js'
 import type { Bot, Room } from '../connection.ts'
+import { isGodbotBadge } from '../team/lead-look.ts'
 import { MainStarIcon } from './icons.tsx'
 
 // The Bot's own mascot, drawn by the same generator as the desktop mark
@@ -10,6 +11,8 @@ import { MainStarIcon } from './icons.tsx'
 // resolve to the mode's color.
 
 let serial = 0
+
+const GODBOT_BADGE = require('../../assets/godbot-badge.png')
 
 // A character color as paint, for swatches and a member's name in a group.
 export const COLOR_PAINT: Record<string, string> = {
@@ -54,6 +57,11 @@ export function Mark({ look, dark, size = 24 }: { look: { shape: string; color: 
   }
   if (typeof look.image === 'string' && look.image.startsWith('data:')) {
     return <Image source={{ uri: look.image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
+  }
+  if (isGodbotBadge(look)) {
+    // The team lead's look: the same Godbot badge Web shows (assets/godbot-icon.svg,
+    // rasterized at 384px so a 72dp avatar stays sharp).
+    return <Image source={GODBOT_BADGE} style={{ width: size, height: size }} />
   }
   return (
     <View style={{ width: size, height: size }}>
