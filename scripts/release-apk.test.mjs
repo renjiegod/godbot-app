@@ -309,8 +309,8 @@ test('build never falls back to the debug key, and refuses another commit, local
   await assert.rejects(build(buildWorld({ env: { GODBOT_ANDROID_KEYSTORE: '/nowhere/release.jks' } }).args), /no keystore at \/nowhere/)
   await assert.rejects(build(buildWorld({ head: 'c'.repeat(40) }).args), /at c{40}, not a{40}/)
   await assert.rejects(build(buildWorld({ status: ' M app.json' }).args), /local changes/)
-  await assert.rejects(build(buildWorld({ dirty: true }).args), /uncommitted dsh-godbot changes/)
-  await assert.rejects(build(buildWorld({ godbotAt: 'd'.repeat(40) }).args), /GODBOT_SRC is at d{40}, not the dsh-godbot commit b{40}/)
+  await assert.rejects(build(buildWorld({ dirty: true }).args), /uncommitted godbot changes/)
+  await assert.rejects(build(buildWorld({ godbotAt: 'd'.repeat(40) }).args), /GODBOT_SRC is at d{40}, not the godbot commit b{40}/)
   // A build with another key stops at describe, after Gradle, before anything is written for the draft.
   const other = buildWorld({ cert: DEBUG_HEX })
   await assert.rejects(build(other.args), /not the release certificate|pinned/)

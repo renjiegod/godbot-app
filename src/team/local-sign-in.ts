@@ -1,6 +1,6 @@
 // Godbot: signing in a local agent CLI on the computer from the phone. A Bot that runs
 // on Claude Code or Codex stops with LOCAL_AGENT_SIGNIN when that CLI is signed out;
-// the computer runs the CLI's own login (dsh-godbot's local-agents/sign-in.js) and
+// the computer runs the CLI's own login (godbot's local-agents/sign-in.js) and
 // hands the phone its link and code. The CLI keeps the credential; neither the phone
 // nor Godbot sees it.
 import { t } from '../ui/i18n.ts'

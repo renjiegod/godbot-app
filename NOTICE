@@ -47,21 +47,21 @@ parts with "Godbot:". The changes:
 Godbot
 ==============================================================================
 
-Godbot (https://github.com/renjiegod/dsh-godbot)
+Godbot (https://github.com/renjiegod/godbot)
 MIT License, Copyright (c) 2026 renjiegod
 
-The app icon and its Android variants use the icon served by dsh-godbot,
+The app icon and its Android variants use the icon served by godbot,
 src/host/assets/godbot-icon-f6555c02601e.png.
 
-scripts/sync-godbot.mjs copies these files from a dsh-godbot checkout into godbot/
+scripts/sync-godbot.mjs copies these files from a godbot checkout into godbot/
 unchanged; godbot/SOURCE.json records the commit and each file's SHA-256:
 
-  - godbot/link/ is dsh-godbot's src/link: DS Bot's link/src (Apache License 2.0,
+  - godbot/link/ is the godbot repository's src/link: DS Bot's link/src (Apache License 2.0,
     see above) with Godbot's push extension and the godbot:// pairing scheme.
-  - godbot/client/ is dsh-godbot's src/client/theme.js and src/client/team-ui/
+  - godbot/client/ is the godbot repository's src/client/theme.js and src/client/team-ui/
     {themes,inks,characters,sources,i18n}.js with its locales. They derive from DS
     Bot's src/client (Apache License 2.0).
-  - godbot/shared/ is dsh-godbot's src/host/team-runtime/shared/{im-platforms,
+  - godbot/shared/ is the godbot repository's src/host/team-runtime/shared/{im-platforms,
     file-chunks}.js, from DS Bot's src/shared (Apache License 2.0).
 
   Permission is hereby granted, free of charge, to any person obtaining a copy

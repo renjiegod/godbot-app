@@ -13,7 +13,7 @@ npm test
 npm run android
 ```
 
-The shared link, UI definitions, and file-transfer code in `godbot/` are checked in. To refresh them, run `GODBOT_SRC=/path/to/dsh-godbot npm run sync:godbot` from a committed desktop checkout with the link sources. Run `npm run check:godbot` to check the copies. [`godbot/SOURCE.json`](../godbot/SOURCE.json) records the source revision and file hashes.
+The shared link, UI definitions, and file-transfer code in `godbot/` are checked in. To refresh them, run `GODBOT_SRC=/path/to/godbot npm run sync:godbot` from a committed desktop checkout with the link sources. Run `npm run check:godbot` to check the copies. [`godbot/SOURCE.json`](../godbot/SOURCE.json) records the source revision and file hashes.
 
 ### Build a release APK
 
@@ -37,7 +37,7 @@ The [CI workflow](../.github/workflows/ci.yml) runs type checking and tests, che
 A release APK is built once and the published APK is the one that was verified. The release tool (godbot-server `release/`, run by the release bot) does every step on the release machine; no GitHub Actions workflow builds, signs or publishes a release.
 
 1. Set `version` in `package.json` (the versionCode follows from it, see `app.config.js`), sync `godbot/` from a committed desktop revision, and merge to `main`.
-2. `godbot-release candidate android` runs `node scripts/release-apk.mjs build` in a clean checkout of the commit: type checks and tests, the shared files against the dsh-godbot revision they came from, Expo prebuild and Gradle, signed with the release key from the release machine's keychain. It stages the APK on a draft release with its checksum, the gzip copy the relay serves, and `app-metadata.json` (version, versionCode, signing certificate, SHA-256). It refuses an APK that is not signed with the pinned certificate, whose versionCode does not come after the last release, or whose last release was signed with another key.
+2. `godbot-release candidate android` runs `node scripts/release-apk.mjs build` in a clean checkout of the commit: type checks and tests, the shared files against the godbot revision they came from, Expo prebuild and Gradle, signed with the release key from the release machine's keychain. It stages the APK on a draft release with its checksum, the gzip copy the relay serves, and `app-metadata.json` (version, versionCode, signing certificate, SHA-256). It refuses an APK that is not signed with the pinned certificate, whose versionCode does not come after the last release, or whose last release was signed with another key.
 3. The release tool verifies the draft APK — its digest, the certificate, the versionCode against GitHub and the relay, an upgrade install over the last public APK on an emulator — and attaches `verification.json` to the draft.
 4. It pushes the tag that names the version, for example `v0.1.1`, on the candidate's commit, then runs `node scripts/release-apk.mjs promote`, which publishes the draft only when the tag, the APK, the `.sha256`, the gzip copy, `app-metadata.json` and `verification.json` agree; it never rebuilds, and a published release is never changed.
 5. The relay's `/app/latest.json` is switched to the published APK last (`godbot-relay app publish` on the relay machine), and read back from `/app/latest.json` and `/download/latest`.
@@ -46,7 +46,7 @@ The [end-to-end scripts](../e2e/) require `adb` and an Android emulator. Pairing
 
 | Check | Run |
 | --- | --- |
-| Pair a standalone host, exercise a real PTY and verify background teardown on a dedicated emulator | `GODBOT_SRC=/path/to/dsh-godbot GODBOT_E2E_MACHINE_RELAY=ws://127.0.0.1:18793/v1/link GODBOT_E2E_APK=/path/to/app.apk ANDROID_SERIAL=emulator-5594 npm run e2e:remote` (start a local relay first) |
+| Pair a standalone host, exercise a real PTY and verify background teardown on a dedicated emulator | `GODBOT_SRC=/path/to/godbot GODBOT_E2E_MACHINE_RELAY=ws://127.0.0.1:18793/v1/link GODBOT_E2E_APK=/path/to/app.apk ANDROID_SERIAL=emulator-5594 npm run e2e:remote` (start a local relay first) |
 | Pair and send a message to a test computer | `GODBOT_E2E_PAIRING_URI='godbot://pair?…' npm run e2e:android` |
 | Exercise settings and chat against a real Godbot test harness | `GODBOT_E2E_CONTROL=http://127.0.0.1:47781 npm run e2e:pages` |
 | Check the upgrade prompt for an outdated computer | `npm run e2e:incompatible` |

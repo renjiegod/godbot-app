@@ -1,5 +1,5 @@
 // Godbot: the computer's plugin update, as Godbot's update-check reports it
-// (dsh-godbot src/host/team-runtime/core/update.js `view()`). Godbot adds an update mode,
+// (godbot src/host/team-runtime/core/update.js `view()`). Godbot adds an update mode,
 // a download phase, a "ready" phase, progress, blockers and the reasons an automatic
 // install waits.
 import { t } from '../ui/i18n.ts'

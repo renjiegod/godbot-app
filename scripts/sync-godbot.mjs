@@ -1,11 +1,11 @@
-// Copies the code the app shares with Godbot into godbot/, from a dsh-godbot checkout.
+// Copies the code the app shares with Godbot into godbot/, from a godbot checkout.
 //
 //   node scripts/sync-godbot.mjs           copy and write godbot/SOURCE.json
 //   node scripts/sync-godbot.mjs --check   exit 1 when godbot/ differs from its source
 //
-// GODBOT_SRC   the dsh-godbot checkout (default ../dsh-godbot-wt/phone-link-push, then ../dsh-godbot)
+// GODBOT_SRC   the godbot checkout (default ../godbot, then ../godbot)
 //
-// The copies are never edited by hand: a change goes into dsh-godbot first, then here.
+// The copies are never edited by hand: a change goes into godbot first, then here.
 // Without a source checkout, --check verifies the copies against the hashes in SOURCE.json.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -55,10 +55,10 @@ function gitCommit(dir) {
 
 /** Every [absolute source, target] pair, or a reason why the sources are not there. */
 export function plan(env = process.env, app = APP) {
-  const godbot = firstExisting([env.GODBOT_SRC && resolve(env.GODBOT_SRC), resolve(app, '../dsh-godbot-wt/phone-link-push'), resolve(app, '../dsh-godbot')])
-  if (godbot === undefined) return { error: 'No dsh-godbot checkout: set GODBOT_SRC' }
+  const godbot = firstExisting([env.GODBOT_SRC && resolve(env.GODBOT_SRC), resolve(app, '../godbot'), resolve(app, '../dsh-godbot')])
+  if (godbot === undefined) return { error: 'No godbot checkout: set GODBOT_SRC' }
   const linkDir = join(godbot, 'src/link')
-  if (!existsSync(join(linkDir, 'index.ts'))) return { error: `${godbot} has no src/link/index.ts: use a dsh-godbot checkout with the link sources` }
+  if (!existsSync(join(linkDir, 'index.ts'))) return { error: `${godbot} has no src/link/index.ts: use a godbot checkout with the link sources` }
   const pairs = []
   for (const name of readdirSync(linkDir).sort()) {
     if (name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.d.ts')) pairs.push([join(linkDir, name), `link/${name}`])
@@ -148,6 +148,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`godbot/ matches its ${against}`)
   } else {
     const { count, record } = sync()
-    console.log(`Copied ${count} files into godbot/ from dsh-godbot ${record.godbot.commit ?? '(unknown commit)'}${record.godbot.dirty ? ' with uncommitted changes' : ''}`)
+    console.log(`Copied ${count} files into godbot/ from godbot ${record.godbot.commit ?? '(unknown commit)'}${record.godbot.dirty ? ' with uncommitted changes' : ''}`)
   }
 }
