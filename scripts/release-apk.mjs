@@ -184,7 +184,7 @@ export function describe(apk, { commit, runUrl = null, repo = null, root = ROOT,
   if (previous && !(badge.versionCode > previous.versionCode)) problems.push(`versionCode ${badge.versionCode} does not come after ${previous.versionName}'s ${previous.versionCode}`)
   if (previous?.certSha256 && previous.certSha256 !== pin) problems.push(`${previous.versionName} was signed with ${previous.certSha256}, not the pinned ${pin}`)
   const source = JSON.parse(readFileSync(join(root, 'godbot/SOURCE.json'), 'utf8')).godbot
-  if (source?.dirty !== false || !COMMIT.test(String(source?.commit ?? ''))) problems.push('godbot/SOURCE.json does not name a committed dsh-godbot revision')
+  if (source?.dirty !== false || !COMMIT.test(String(source?.commit ?? ''))) problems.push('godbot/SOURCE.json does not name a committed godbot revision')
   if (problems.length) fail(`This APK cannot be a release:\n- ${problems.join('\n- ')}`)
   const bytes = readFileSync(apk)
   return {
@@ -205,7 +205,7 @@ export function describe(apk, { commit, runUrl = null, repo = null, root = ROOT,
 
 // The release key comes in these, never from the repository; app.config.js signs with them.
 export const SIGNING_ENV = ['GODBOT_ANDROID_KEYSTORE', 'GODBOT_ANDROID_KEYSTORE_PASSWORD', 'GODBOT_ANDROID_KEY_ALIAS', 'GODBOT_ANDROID_KEY_PASSWORD']
-const DSH_GODBOT = 'https://github.com/renjiegod/dsh-godbot.git'
+const GODBOT_GIT = 'https://github.com/renjiegod/godbot.git'
 
 // A release builds the same on any machine: in CI's locale and time zone, whatever the release machine's are.
 export const BUILD_ENV = { LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TZ: 'UTC' }
@@ -224,7 +224,7 @@ export const checksumLine = (name, bytes) => `${sha256(bytes)}  ${name}\n`
  * Build the release APK of `commit` in `cwd`, a checkout at that commit with
  * nothing changed and its dependencies installed, signed with the release key
  * named by SIGNING_ENV: type checks and tests, the shared Godbot files checked
- * against the committed dsh-godbot revision they came from (GODBOT_SRC, a checkout
+ * against the committed godbot revision they came from (GODBOT_SRC, a checkout
  * of it; cloned when unset), Expo prebuild and Gradle. Writes into `out` the APK,
  * its .sha256, the gzip copy the relay serves, app-metadata.json (describe: the
  * pinned certificate, a versionCode after the last release of `repo`), and
@@ -248,18 +248,18 @@ export async function build({ commit, out, repo = null, cwd = ROOT, env = proces
   run('npm', ['ci', '--no-audit', '--no-fund'], { cwd })
   run('npm', ['run', 'typecheck'], { cwd })
   run('npm', ['test'], { cwd })
-  // The shared files must be the committed dsh-godbot revision SOURCE.json names.
+  // The shared files must be the committed godbot revision SOURCE.json names.
   const source = JSON.parse(readFileSync(join(cwd, 'godbot/SOURCE.json'), 'utf8')).godbot
-  if (source?.dirty !== false || !COMMIT.test(String(source?.commit ?? ''))) fail('godbot/ was synced from uncommitted dsh-godbot changes; a release needs a committed source')
+  if (source?.dirty !== false || !COMMIT.test(String(source?.commit ?? ''))) fail('godbot/ was synced from uncommitted godbot changes; a release needs a committed source')
   let godbotSrc = env.GODBOT_SRC
   let clone = null
   if (godbotSrc) {
     const at = read('git', ['-C', godbotSrc, 'rev-parse', 'HEAD'])
-    if (at !== source.commit) fail(`GODBOT_SRC is at ${at}, not the dsh-godbot commit ${source.commit} that godbot/SOURCE.json names`)
+    if (at !== source.commit) fail(`GODBOT_SRC is at ${at}, not the godbot commit ${source.commit} that godbot/SOURCE.json names`)
   } else {
     clone = mkdtempSync(join(tmpdir(), 'godbot-src-'))
-    godbotSrc = join(clone, 'dsh-godbot')
-    run('git', ['clone', '--quiet', '--filter=blob:none', DSH_GODBOT, godbotSrc])
+    godbotSrc = join(clone, 'godbot')
+    run('git', ['clone', '--quiet', '--filter=blob:none', GODBOT_GIT, godbotSrc])
     run('git', ['-C', godbotSrc, 'checkout', '--quiet', '--detach', source.commit])
   }
   try {

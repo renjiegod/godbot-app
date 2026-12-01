@@ -1,4 +1,4 @@
-// The desktop's model options (dsh-godbot src/client/team-ui/model-options.js) without
+// The desktop's model options (godbot src/client/team-ui/model-options.js) without
 // the drawing: which options a model shows, the speed a Bot runs at, and how many
 // bolts it gets. The computer describes the options the same way for every agent.
 import type { ModelOption } from '../connection.ts'

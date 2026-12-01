@@ -28,7 +28,7 @@ export interface FailoverEvent {
 }
 
 // An option a local agent's model offers besides its thinking level, as the computer
-// describes it for every agent alike (dsh-godbot core/local-agents/model-options.js).
+// describes it for every agent alike (godbot core/local-agents/model-options.js).
 export interface ModelOption {
   id: string
   type: 'select' | 'toggle'

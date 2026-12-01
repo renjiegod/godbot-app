@@ -8,7 +8,7 @@
 
 <p>Pick up a conversation, respond to an approval request, or connect to your own computer. Your Bots and tools keep running on your Godbot workbench.</p>
 
-<p><strong><a href="https://github.com/renjiegod/godbot-app/releases/latest">Download the APK</a></strong> · <a href="#install-and-pair">Pair your phone</a> · <a href="https://github.com/renjiegod/dsh-godbot#readme">Godbot for DSH</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p><strong><a href="https://github.com/renjiegod/godbot-app/releases/latest">Download the APK</a></strong> · <a href="#install-and-pair">Pair your phone</a> · <a href="https://github.com/renjiegod/godbot#readme">Godbot for DSH</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p><sub>Android 7.0+ · ARM64 · Apache-2.0</sub></p>
 
@@ -38,14 +38,14 @@ Open a Bot and send a message to confirm your link. Use **Settings → Computers
 
 ## Remote computers
 
-Open **Remote computers** from the drawer, **Settings → Computers**, or the first pairing screen. On the target, set up [Godbot Computer Host](https://github.com/renjiegod/dsh-godbot/tree/main/computer-host) and create a machine pairing offer. Scan it or paste the link and confirm the displayed host fingerprint. Computer pairings are saved separately from team pairings.
+Open **Remote computers** from the drawer, **Settings → Computers**, or the first pairing screen. On the target, set up [Godbot Computer Host](https://github.com/renjiegod/godbot/tree/main/computer-host) and create a machine pairing offer. Scan it or paste the link and confirm the displayed host fingerprint. Computer pairings are saved separately from team pairings.
 
 - **View desktop** opens the target display in view-only mode. Select **Request control** to ask the host for pointer and keyboard access. Use the trackpad to move the pointer, tap, drag with a long press, or scroll with two fingers. Open **Keyboard** for composed text and shortcuts, and **Display settings** for monitor selection, zoom, and connection details.
 - **Open terminal** asks for a separate shell grant and shows the account on the target. It also works on headless Linux. Leaving the app in the background ends the machine session.
 
 ## Connection and updates
 
-The phone and computer each dial Godbot Server over an outbound WebSocket. The [Godbot link](https://github.com/renjiegod/dsh-godbot/tree/main/src/link) uses Noise IK to encrypt traffic between paired devices.
+The phone and computer each dial Godbot Server over an outbound WebSocket. The [Godbot link](https://github.com/renjiegod/godbot/tree/main/src/link) uses Noise IK to encrypt traffic between paired devices.
 
 Enable **Settings → Keep connected in background** to use Android’s foreground service and reconnect after link drops. If Android stops it, check the **Battery optimization** and **Auto-start and lock** shortcuts in Settings. Deployments with Firebase configured on both ends can also deliver encrypted push notifications.
 

@@ -18,7 +18,7 @@ function fakeGodbot(root) {
 test('sync copies the shared files and records their hashes; check finds drift', (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'godbot-sync-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
-  const godbot = join(tmp, 'dsh-godbot')
+  const godbot = join(tmp, 'godbot')
   const app = join(tmp, 'app')
   fakeGodbot(godbot)
   mkdirSync(app)
@@ -47,7 +47,7 @@ test('sync copies the shared files and records their hashes; check finds drift',
 test('without a source checkout, check verifies the copies against SOURCE.json', (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'godbot-sync-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
-  const godbot = join(tmp, 'dsh-godbot')
+  const godbot = join(tmp, 'godbot')
   const app = join(tmp, 'app')
   fakeGodbot(godbot)
   mkdirSync(app)
@@ -62,7 +62,7 @@ test('without a source checkout, check verifies the copies against SOURCE.json',
 test('a checkout without the link sources is refused', (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'godbot-sync-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
-  const godbot = join(tmp, 'dsh-godbot')
+  const godbot = join(tmp, 'godbot')
   fakeGodbot(godbot)
   rmSync(join(godbot, 'src/link'), { recursive: true })
   mkdirSync(join(tmp, 'app'))

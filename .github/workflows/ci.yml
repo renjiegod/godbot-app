@@ -22,7 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      # godbot/ is a copy of files from dsh-godbot at the commit SOURCE.json records.
+      # godbot/ is a copy of files from godbot at the commit SOURCE.json records.
       # A pull request may carry a copy of uncommitted changes while it is worked on;
       # main may not, since every APK built from main can become a release.
       - name: Check the synced Godbot files
@@ -33,15 +33,15 @@ jobs:
           commit=$(node -p "require('./godbot/SOURCE.json').godbot.commit")
           if [ "$dirty" = "true" ]; then
             if [ "$EVENT" = "pull_request" ]; then
-              echo "::warning::godbot/ was synced from uncommitted dsh-godbot changes; run npm run sync:godbot from a committed checkout before merging"
+              echo "::warning::godbot/ was synced from uncommitted godbot changes; run npm run sync:godbot from a committed checkout before merging"
               exit 0
             fi
-            echo "::error::godbot/ was synced from uncommitted dsh-godbot changes; run npm run sync:godbot from a committed checkout"
+            echo "::error::godbot/ was synced from uncommitted godbot changes; run npm run sync:godbot from a committed checkout"
             exit 1
           fi
-          git clone --quiet --filter=blob:none https://github.com/renjiegod/dsh-godbot.git "$RUNNER_TEMP/dsh-godbot"
-          git -C "$RUNNER_TEMP/dsh-godbot" checkout --quiet --detach "$commit"
-          GODBOT_SRC="$RUNNER_TEMP/dsh-godbot" npm run check:godbot
+          git clone --quiet --filter=blob:none https://github.com/renjiegod/godbot.git "$RUNNER_TEMP/godbot"
+          git -C "$RUNNER_TEMP/godbot" checkout --quiet --detach "$commit"
+          GODBOT_SRC="$RUNNER_TEMP/godbot" npm run check:godbot
 
   android:
     name: Android APK (debug-signed)

@@ -920,7 +920,7 @@ export function About({ navigation }: any) {
           {offered !== undefined && !busy ? <Row label={t('Download and install')} onPress={installApp} /> : null}
         </Section>
         <Section label={t('Licenses')}>
-          <Row label="Godbot" hint="github.com/renjiegod/dsh-godbot" onPress={() => void Linking.openURL('https://github.com/renjiegod/dsh-godbot')} />
+          <Row label="Godbot" hint="github.com/renjiegod/godbot" onPress={() => void Linking.openURL('https://github.com/renjiegod/godbot')} />
           <Row label={t('Phone app')} hint="Apache-2.0" onPress={() => void Linking.openURL('https://www.apache.org/licenses/LICENSE-2.0')} />
         </Section>
       </ScrollView>
