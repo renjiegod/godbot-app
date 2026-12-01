@@ -7,6 +7,7 @@ import { ensureUnlock } from './gate.ts'
 import type { Hello } from './hello.ts'
 import { createLinkManager, errorText, LINK_REFRESH, offline, type FeedHandler, type LinkSnapshot } from './link-manager.ts'
 import { loadNoticeCursor, saveNoticeCursor } from './notice-cursor-store.ts'
+import { withLeadLook } from './lead-look.ts'
 import { OPTIMISTIC, optimistic, withWrites, type Write } from './optimistic.ts'
 import { setupPushFor } from './push-link.ts'
 import { hostText } from '../ui/i18n.ts'
@@ -130,7 +131,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
     if (typeof next.modelsKey === 'string') modelsKey.current = next.modelsKey
     setTeam(prev => {
       const merged = next.unchanged === true && prev !== null ? { ...prev, ...next } : next
-      return fillPhotos(withWrites(merged, writes.current), prev)
+      return fillPhotos(withLeadLook(withWrites(merged, writes.current)), prev)
     })
   }, [])
 
