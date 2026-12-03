@@ -15,14 +15,13 @@ import { DEMO, useTeam } from '../team/context.tsx'
 import { legacyAutomationView, type AutomationView } from '../team/automation.ts'
 import { memorySummaryText } from '../team/memory.ts'
 import { botPrivacyBlock, isLocalModel, modelRoute, sessionFigures, sessionUsage, watchTurns, type SessionStats, type TurnWatch } from '../team/bot-details.ts'
-import { botSessions, conversationOfPart, currentPart, sessionLabel } from '../team/bot-sessions.ts'
-import { SessionRow, useSessionsAvailable, useSessionSwitch } from './chat/sessions.tsx'
+import { conversationOfPart, currentPart } from '../team/bot-sessions.ts'
 import { SessionIdLine } from '../ui/copy-id.tsx'
 import { connectorRows } from '../team/connectors.ts'
 import { BotFailoverEditor, FailoverActivity } from './bot-failover.tsx'
 import { folderPlan, type FolderPlan, type FoldersView } from '../team/folders.ts'
 import { t } from '../ui/i18n.ts'
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, PlusIcon } from '../ui/icons.tsx'
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon } from '../ui/icons.tsx'
 import { Avatar, COLOR_PAINT, RoomAvatar } from '../ui/marks.tsx'
 import { inkColor, radius, shadow, type as typeScale, useTheme, type Palette } from '../ui/tokens.ts'
 import type { Bot, CapabilityStatus, Room, TeamState } from '../connection.ts'
@@ -268,7 +267,6 @@ function BotDetailsContent({ bot, team, writable, hasFailover, hasSectionContext
           <DetailStats stats={stats} />
           <DetailTitle text={t('Model')} />
           <ModelMenu bot={bot} readOnly={!writable} onManage={() => navigation.navigate('Settings', { screen: 'Providers', initial: false })} />
-          <BotSessions bot={bot} team={team} navigation={navigation} />
           {permissions?.options && permissions.options.length > 0 ? (
             <>
               <DetailTitle text={t('Permissions')} />
@@ -395,53 +393,6 @@ function BotFolder({ bot, navigation, writable }: { bot: Bot; navigation: any; w
         {writable && !fixed ? <ChevronRightIcon size={16} color={p.ink3} /> : null}
       </Pressable>
       {fixed ? <Text style={[typeScale.caption, { color: p.ink3, marginTop: 5 }]}>{t('Manage the sandbox account and its working folder in Godbot Web.')}</Text> : null}
-    </>
-  )
-}
-
-// The Bot's sessions, as the desktop's details panel lists them (details-drawer.js
-// BotSessions); the chat's Sessions button shows the same list. Any of them opens from
-// here, even while another one works: that one goes on in the background.
-function BotSessions({ bot, team, navigation }: { bot: Bot; team: TeamState | null; navigation: any }) {
-  const { p } = useTheme()
-  const available = useSessionsAvailable(bot)
-  const { pending, error, open, start, starting, canStart, writable, newState } = useSessionSwitch(bot, {
-    onOpened: (entry, readOnly) => openChat(navigation, { kind: 'bot', id: bot.id, ...(readOnly ? { readOnlyPart: entry.head } : {}) }),
-    onStarted: moved => { if (moved) openChat(navigation, { kind: 'bot', id: bot.id }) },
-  })
-  const sessions = botSessions(bot, team)
-  const busy = pending !== null || starting
-  return (
-    <>
-      <DetailTitle text={t('Sessions')} />
-      {!available ? (
-        <Text style={[typeScale.caption, { color: p.ink2, marginBottom: 8 }]}>{t('Update Godbot on the computer to switch sessions from the phone.')}</Text>
-      ) : (
-        <>
-          {writable ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={t('New session')} accessibilityState={{ disabled: !canStart, busy: starting }}
-              accessibilityHint={newState === 'empty' ? t('This is already a new session. Send a message to begin.') : undefined}
-              disabled={!canStart} onPress={() => void start()}
-              style={[styles.inlineAction, { backgroundColor: p.hover, marginBottom: 8, opacity: canStart || starting ? 1 : 0.65 }]}>
-              <PlusIcon size={16} color={p.accent} />
-              <Text style={[typeScale.small, { color: p.ink }]}>{starting ? t('Starting…') : t('New session')}</Text>
-            </Pressable>
-          ) : null}
-          {sessions.some(session => session.running && !session.current) ? (
-            <Text style={[typeScale.caption, { color: p.ink2, marginBottom: 8 }]}>{t('A running session keeps using model calls in the background.')}</Text>
-          ) : null}
-          <View style={[styles.detailRows, { borderColor: p.line, backgroundColor: p.card }]}>
-            {sessions.map((session, index) => (
-              <Fragment key={session.id}>
-                {index > 0 ? <View style={[styles.divider, { backgroundColor: p.line }]} /> : null}
-                <SessionRow entry={session} label={sessionLabel(session, bot, team)} p={p} opening={pending === session.id}
-                  disabled={!writable || busy} onPress={() => void open(session)} />
-              </Fragment>
-            ))}
-          </View>
-          {error !== null ? <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger, marginTop: 8 }]}>{error}</Text> : null}
-        </>
-      )}
     </>
   )
 }
