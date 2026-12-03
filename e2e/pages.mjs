@@ -258,7 +258,10 @@ async function main() {
       await typeInto(nameInput, `${name} edited`, { submit: true })
       await until(activeBot, value => value?.name === `${name} edited`, 'the Android edit on the Web channel')
       r.write += ', Android rename confirmed through Web'
-      await wait('the sessions heading', 'Sessions')
+      // The details screen keeps no session list of its own: the chat's Sessions button
+      // has it.
+      await waitFor(nodes => !find(nodes, 'Sessions'), 'the details screen with no Sessions section')
+      await waitFor(nodes => !find(nodes, 'New session'), 'the details screen with no New session button')
       shot('parity-details')
       // The details show the open conversation's session ID, and its button copies it.
       const byId = suffix => nodes => nodes.find(node => node.id.endsWith(suffix))
@@ -269,12 +272,15 @@ async function main() {
       tap(await scrollTo(nodes => find(nodes, 'Read only'), 'the host Read only permission'))
       await until(activeBot, value => value?.permission === 'read-only', 'the Android permission change on Web')
       r.write += ', Android permission change confirmed through Web'
+      // The chat's own session sheet starts a new session and opens an earlier one.
+      await tapOn('the Back button', 'Back')
+      await tapOn('the chat session list', 'Sessions')
       await tapOn('the new session button', 'New session')
       const next = await until(activeBot, value => value?.sessionId !== undefined && value.sessionId !== first, 'the new Android session on Web')
       await waitIdle(next.sessionId)
       await seed(next.sessionId, secondMessage)
       await wait('the second transcript', secondMessage)
-      await openBotDetails(`${name} edited`)
+      await tapOn('the chat session list', 'Sessions')
       // A computer that names sessions by the first thing asked in them shows that name;
       // an older one numbers them.
       await tapOn('the original session', firstMessage, 'Session 1')

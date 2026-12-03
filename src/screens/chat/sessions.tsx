@@ -1,8 +1,8 @@
 // A Bot's chat sessions, opened from the chat itself: the Sessions button in the chat's
-// top bar shows this sheet, the phone's take on the desktop's session lists
-// (sidebar.js BotSessionList, details-drawer.js BotSessions). Each session goes by the
-// first thing the user asked in it. One tap opens it, even while another one works:
-// the session the chat leaves goes on in the background.
+// top bar shows this sheet, the phone's take on the desktop's session menu
+// (session-menu.js). Each session goes by the first thing the user asked in it. One tap
+// opens it, even while another one works: the session the chat leaves goes on in the
+// background.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated'
