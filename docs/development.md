@@ -13,7 +13,7 @@ npm test
 npm run android
 ```
 
-The shared link, UI definitions, and file-transfer code in `godbot/` are checked in. To refresh them, run `GODBOT_SRC=/path/to/godbot npm run sync:godbot` from a committed desktop checkout with the link sources. Run `npm run check:godbot` to check the copies. [`godbot/SOURCE.json`](../godbot/SOURCE.json) records the source revision and file hashes.
+The shared link, UI definitions, and file-transfer code in `godbot/` are checked in. To refresh them, run `GODBOT_SRC=/path/to/godbot npm run sync:godbot` with a checkout of the maintained Godbot Go source. The sync defaults to `../godbot`. [`godbot/SOURCE.json`](../godbot/SOURCE.json) records the source revision and file hashes. Run `npm run check:godbot` to check those hashes or `GODBOT_SRC=/path/to/godbot npm run check:godbot` to also verify the copies against their source checkout.
 
 ### Build a release APK
 
@@ -62,4 +62,4 @@ updated by that field). Set `GODBOT_E2E_DESKTOP_CONTAINER` if the receipt lives
 inside your staging container. `GODBOT_E2E_FORCE_TURN=1` checks the selected RTC
 candidate pair before exercising input.
 
-For a local pairing test, start a relay and run `npm run e2e:fake-host -- ws://127.0.0.1:<port>/v1/link` to generate a pairing link and receive test messages. Set `GODBOT_E2E_RELAY_PORT` if the script needs to map the emulator's relay port with `adb reverse`. The desktop repository also provides the `PHONE-ANDROID` end-to-end case for the packaged Godbot plugin.
+For a local pairing test, start a relay and run `npm run e2e:fake-host -- ws://127.0.0.1:<port>/v1/link` to generate a pairing link and receive test messages. Set `GODBOT_E2E_RELAY_PORT` if the script needs to map the emulator's relay port with `adb reverse`. The host repository also provides `node scripts/e2e.mjs --host go --case PHONE-ANDROID` for testing the Android app against the Go workbench and relay.
