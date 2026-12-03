@@ -3,13 +3,13 @@
 //   node scripts/sync-godbot.mjs           copy and write godbot/SOURCE.json
 //   node scripts/sync-godbot.mjs --check   exit 1 when godbot/ differs from its source
 //
-// GODBOT_SRC   the godbot checkout (default ../godbot, then ../godbot)
+// GODBOT_SRC   the Godbot checkout (sync defaults to ../godbot)
 //
 // The copies are never edited by hand: a change goes into godbot first, then here.
-// Without a source checkout, --check verifies the copies against the hashes in SOURCE.json.
+// Without GODBOT_SRC, --check verifies the copies against the hashes in SOURCE.json.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -26,61 +26,63 @@ export const CLIENT_FILES = [
   ['src/client/team-ui/i18n.js', 'client/team-ui/i18n.js'],
 ]
 export const SHARED_FILES = [
-  ['src/host/team-runtime/shared/work-board.js', 'shared/work-board.js'],
-  ['src/host/team-runtime/shared/work-board-discussion.js', 'shared/work-board-discussion.js'],
+  ['src/shared/work-board.js', 'shared/work-board.js'],
+  ['src/shared/work-board-discussion.js', 'shared/work-board-discussion.js'],
   ['src/team/work-board-planning.js', 'shared/work-board-planning.js'],
   ['src/team/work-board-discussion-format.js', 'shared/work-board-discussion-format.js'],
   ['src/team/mentions.js', 'shared/mentions.js'],
   ['src/team/delegated-progress.js', 'shared/delegated-progress.js'],
   ['src/team/background-tasks.js', 'shared/background-tasks.js'],
-  ['src/host/team-runtime/shared/im-platforms.js', 'shared/im-platforms.js'],
-  ['src/host/team-runtime/shared/file-chunks.js', 'shared/file-chunks.js'],
+  ['src/shared/im-platforms.js', 'shared/im-platforms.js'],
+  ['src/shared/file-chunks.js', 'shared/file-chunks.js'],
 ]
 
 const sha256 = data => createHash('sha256').update(data).digest('hex')
 
-function firstExisting(paths) {
-  return paths.find(path => path !== undefined && existsSync(path))
-}
-
 function gitCommit(dir) {
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim()
   try {
-    const commit = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-    const dirty = execFileSync('git', ['-C', dir, 'status', '--porcelain'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== ''
-    return { commit, dirty }
-  } catch {
-    return { commit: null, dirty: null }
-  }
+    if (realpathSync(git('rev-parse', '--show-toplevel')) === realpathSync(dir)) {
+      return { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== '' }
+    }
+  } catch { /* report the checkout path below */ }
+  throw new Error(`${dir} must be the root of a Godbot Git checkout with a commit`)
 }
 
-/** Every [absolute source, target] pair, or a reason why the sources are not there. */
-export function plan(env = process.env, app = APP) {
-  const godbot = firstExisting([env.GODBOT_SRC && resolve(env.GODBOT_SRC), resolve(app, '../godbot'), resolve(app, '../dsh-godbot')])
-  if (godbot === undefined) return { error: 'No godbot checkout: set GODBOT_SRC' }
+/** Resolve and read every source before replacing the generated snapshot. */
+function snapshot(app, env) {
+  if (env.GODBOT_SRC === '') throw new Error('GODBOT_SRC is empty')
+  const godbot = resolve(env.GODBOT_SRC ?? join(app, '../godbot'))
+  if (!existsSync(godbot)) throw new Error(`No Godbot checkout at ${godbot}; set GODBOT_SRC`)
   const linkDir = join(godbot, 'src/link')
-  if (!existsSync(join(linkDir, 'index.ts'))) return { error: `${godbot} has no src/link/index.ts: use a godbot checkout with the link sources` }
-  const pairs = []
-  for (const name of readdirSync(linkDir).sort()) {
-    if (name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.d.ts')) pairs.push([join(linkDir, name), `link/${name}`])
-  }
-  for (const [from, to] of [...CLIENT_FILES, ...SHARED_FILES]) pairs.push([join(godbot, from), to])
   const locales = join(godbot, 'src/client/team-ui/locales')
-  for (const name of readdirSync(locales).sort()) {
-    if (name.endsWith('.js')) pairs.push([join(locales, name), `client/team-ui/locales/${name}`])
+  const shared = [...CLIENT_FILES, ...SHARED_FILES]
+  const required = ['src/link/index.ts', 'src/client/team-ui/locales', ...shared.map(([from]) => from)]
+  const missing = required.filter(path => !existsSync(join(godbot, path)))
+  if (missing.length > 0) {
+    throw new Error(`${godbot} is missing the current Godbot shared sources:\n${missing.join('\n')}`)
   }
-  const missing = pairs.filter(([from]) => !existsSync(from)).map(([from]) => from)
-  if (missing.length > 0) return { error: `Missing source files:\n${missing.join('\n')}` }
-  return { godbot, pairs }
-}
 
-export function sourceRecord(planned) {
-  const files = {}
-  for (const [from, to] of planned.pairs) files[to] = sha256(readFileSync(from))
-  return {
-    note: 'Generated by scripts/sync-godbot.mjs. Do not edit the files under godbot/ by hand.',
-    godbot: gitCommit(planned.godbot),
-    files,
+  const origin = gitCommit(godbot)
+  const copies = new Map()
+  for (const name of readdirSync(linkDir).sort()) {
+    if (name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.d.ts')) {
+      copies.set(`link/${name}`, readFileSync(join(linkDir, name)))
+    }
   }
+  for (const [from, to] of shared) copies.set(to, readFileSync(join(godbot, from)))
+  for (const name of readdirSync(locales).sort()) {
+    if (name.endsWith('.js')) copies.set(`client/team-ui/locales/${name}`, readFileSync(join(locales, name)))
+  }
+
+  const record = {
+    note: 'Generated by scripts/sync-godbot.mjs. Do not edit the files under godbot/ by hand.',
+    godbot: origin,
+    files: Object.fromEntries([...copies].map(([to, bytes]) => [to, sha256(bytes)])),
+  }
+  return { record, copies }
 }
 
 function listTarget(root) {
@@ -97,45 +99,46 @@ function listTarget(root) {
   return out.sort()
 }
 
-/** Differences between godbot/ and either the sources or the recorded hashes. */
+/** Validate the snapshot and, when selected, the checkout it was generated from. */
 export function check(app = APP, env = process.env) {
   const root = join(app, TARGET)
-  const planned = plan(env, app)
-  const problems = []
-  if (planned.error === undefined) {
-    const expected = new Map(planned.pairs.map(([from, to]) => [to, sha256(readFileSync(from))]))
-    for (const [to, hash] of expected) {
+  const against = env.GODBOT_SRC === undefined ? 'record' : 'source'
+  const problems = new Set()
+  try {
+    const recorded = JSON.parse(readFileSync(join(root, 'SOURCE.json'), 'utf8'))
+    for (const [to, hash] of Object.entries(recorded.files)) {
       const path = join(root, to)
-      if (!existsSync(path)) problems.push(`missing ${to}`)
-      else if (sha256(readFileSync(path)) !== hash) problems.push(`differs ${to}`)
+      if (!existsSync(path)) problems.add(`missing ${to}`)
+      else if (sha256(readFileSync(path)) !== hash) problems.add(`differs ${to}`)
     }
-    for (const extra of listTarget(root)) if (!expected.has(extra)) problems.push(`extra ${extra}`)
-    return { problems, against: 'source' }
+    for (const extra of listTarget(root)) if (!Object.hasOwn(recorded.files, extra)) problems.add(`extra ${extra}`)
+    if (against === 'source') {
+      const { record } = snapshot(app, env)
+      if (record.godbot.commit !== recorded.godbot?.commit || record.godbot.dirty !== recorded.godbot?.dirty) {
+        problems.add('SOURCE.json records a different Godbot checkout revision or dirty state')
+      }
+      for (const [to, hash] of Object.entries(record.files)) {
+        if (recorded.files[to] !== hash) problems.add(`differs ${to}`)
+      }
+      for (const extra of Object.keys(recorded.files)) if (!Object.hasOwn(record.files, extra)) problems.add(`extra ${extra}`)
+    }
+  } catch (error) {
+    problems.add(error.message)
   }
-  let record
-  try { record = JSON.parse(readFileSync(join(root, 'SOURCE.json'), 'utf8')) } catch { return { problems: ['no SOURCE.json and no source checkout'], against: 'record' } }
-  for (const [to, hash] of Object.entries(record.files ?? {})) {
-    const path = join(root, to)
-    if (!existsSync(path)) problems.push(`missing ${to}`)
-    else if (sha256(readFileSync(path)) !== hash) problems.push(`differs ${to}`)
-  }
-  for (const extra of listTarget(root)) if (!Object.hasOwn(record.files ?? {}, extra)) problems.push(`extra ${extra}`)
-  return { problems, against: 'record' }
+  return { problems: [...problems], against }
 }
 
 export function sync(app = APP, env = process.env) {
-  const planned = plan(env, app)
-  if (planned.error !== undefined) throw new Error(planned.error)
+  const { copies, record } = snapshot(app, env)
   const root = join(app, TARGET)
   rmSync(root, { recursive: true, force: true })
-  for (const [from, to] of planned.pairs) {
+  for (const [to, bytes] of copies) {
     const path = join(root, to)
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, readFileSync(from))
+    writeFileSync(path, bytes)
   }
-  const record = sourceRecord(planned)
   writeFileSync(join(root, 'SOURCE.json'), `${JSON.stringify(record, null, 2)}\n`)
-  return { record, count: planned.pairs.length }
+  return { record, count: copies.size }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -148,6 +151,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`godbot/ matches its ${against}`)
   } else {
     const { count, record } = sync()
-    console.log(`Copied ${count} files into godbot/ from godbot ${record.godbot.commit ?? '(unknown commit)'}${record.godbot.dirty ? ' with uncommitted changes' : ''}`)
+    console.log(`Copied ${count} files into godbot/ from godbot ${record.godbot.commit}${record.godbot.dirty ? ' with uncommitted changes' : ''}`)
   }
 }

@@ -8,7 +8,7 @@
 
 <p>Pick up a conversation, respond to an approval request, or connect to your own computer. Your Bots and tools keep running on your Godbot workbench.</p>
 
-<p><strong><a href="https://github.com/renjiegod/godbot-app/releases/latest">Download the APK</a></strong> · <a href="#install-and-pair">Pair your phone</a> · <a href="https://github.com/renjiegod/godbot#readme">Godbot for DSH</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p><strong><a href="https://github.com/renjiegod/godbot-app/releases/latest">Download the APK</a></strong> · <a href="#install-and-pair">Pair your phone</a> · <a href="https://github.com/renjiegod/godbot#readme">Godbot workbench</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p><sub>Android 7.0+ · ARM64 · Apache-2.0</sub></p>
 
@@ -27,7 +27,7 @@
 2. On your computer, open **Godbot → Settings → Phone**. Enter your Godbot Server’s WebSocket URL, such as `wss://relay.example.com/v1/link`, enable phone access, and show the pairing QR code.
 3. On Android, tap **Use the camera** to scan the code, or paste the pairing link. Check the computer and server shown before tapping **Pair**.
 
-Open a Bot and send a message to confirm your link. Use **Settings → Computers** to pair or switch teams. If the app asks for a Godbot upgrade, update the plugin on the computer and reconnect.
+Open a Bot and send a message to confirm your link. Use **Settings → Computers** to pair or switch teams. If the app asks for a Godbot upgrade, update Godbot on that computer and reconnect.
 
 ## What you can do
 
