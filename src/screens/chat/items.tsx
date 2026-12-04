@@ -149,6 +149,7 @@ export const Item = memo(function Item({ item, p, layout, maxWidth, inRoom, sess
         : restart ? t('Interrupted by an update restart. Waiting to continue.') : undefined
     const detail = restartDetail ?? (item.cause === 'steered' ? t('Continued with the new message')
       : item.cause === 'output-limit' ? t('Reached the output limit')
+        : item.status === 'failed' && item.code === 'TIMEOUT' ? t('The agent took too long to respond.')
         : item.exitCode === undefined ? '' : t('Exit code {code}', { code: item.exitCode }))
     return (
       <View accessibilityRole="text" accessibilityLiveRegion="polite" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginVertical: 5 }}>

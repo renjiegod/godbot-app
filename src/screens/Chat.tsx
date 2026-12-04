@@ -311,6 +311,14 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const btw = ((team as { btwCards?: Record<string, { id: string; partId?: string; question?: string; answer?: string; failure?: string }[]> } | null)?.btwCards?.[bot?.id ?? ''] ?? []).filter(card => card.partId === undefined || card.partId === sessionId)
   const roomWork = room !== undefined ? (team?.work?.rooms?.[room.id] ?? []) : []
   const running = doing !== undefined || roomWork.length > 0
+  const replies = room !== undefined
+    ? roomWork.map(member => ({ sessionId: member.sessionId, name: team?.bots?.find(bot => bot.id === member.botId)?.name }))
+    : [{ sessionId, name: undefined }]
+  const waitingForReply = replies.flatMap(({ sessionId, name }) => {
+    const status = sessionId ? team?.work?.replyWaits?.[sessionId] : undefined
+    if (status !== 'waiting' && status !== 'retrying') return []
+    return [{ sessionId, name, status }]
+  })
   // No turn runs, but work the part started goes on by itself (a CLI's background task,
   // a DSH subagent): the chat says so until its reply comes, as the session list marks
   // it Running and the team list counts it (bot-sessions.ts worksInBackground).
@@ -636,6 +644,11 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       </View>
       {bot?.blocked !== undefined ? <BlockedCard bot={bot} p={p} /> : null}
       {bot !== undefined ? <ComputerCards bot={bot} p={p} /> : null}
+      {waitingForReply.map(({ sessionId, name, status }) =>
+        <Text key={sessionId} testID={`reply-${status}`} accessibilityLiveRegion="polite"
+          style={[type.small, { color: p.ink2, textAlign: 'center', marginHorizontal: 16, marginBottom: 4 }]}>
+          {name ? `${name} · ` : ''}{t(status === 'retrying' ? 'Retrying the reply…' : 'The reply is taking longer than usual.')}
+        </Text>)}
       {delegated ? <DelegatedProgressRow work={delegated} p={p}
         onOpenTools={canReadDelegated && delegated.canInspect && sessionId
           ? () => openDelegatedTools({ botId: bot.id, sessionId, turn: delegated.turn }) : undefined} />
