@@ -15,7 +15,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 
-/** The system owns the transfer. Its download row also keeps the manifest across app restarts. */
+/** The system owns the transfer and the app saves its download ID across app restarts. */
 internal class AppUpdateDownload(private val context: Context) {
   companion object {
     private const val TITLE = "Godbot APK update"
@@ -24,16 +24,34 @@ internal class AppUpdateDownload(private val context: Context) {
 
   private val manager = requireNotNull(context.getSystemService(DownloadManager::class.java))
   private val installerCache = File(context.cacheDir, "updates")
+  private val preferences = context.getSharedPreferences("app-update-download", Context.MODE_PRIVATE)
 
-  fun status(): Bundle? = manager.query(DownloadManager.Query())?.use { rows ->
-    while (rows.moveToNext()) {
-      if (rows.getString(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) != TITLE) continue
+  init {
+    // DownloadManager state can outlive clearing app data, or an interruption during enqueue.
+    val savedId = preferences.getLong("id", -1)
+    val abandoned = manager.query(DownloadManager.Query())?.use { rows ->
+      val idColumn = rows.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+      val titleColumn = rows.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
+      buildList {
+        while (rows.moveToNext()) {
+          val id = rows.getLong(idColumn)
+          if (id != savedId && rows.getString(titleColumn) == TITLE) add(id)
+        }
+      }
+    }.orEmpty()
+    abandoned.forEach(::remove)
+  }
 
+  fun status(): Bundle? {
+    val manifestJson = preferences.getString("manifest", null) ?: return null
+    val id = preferences.getLong("id", -1)
+    return manager.query(DownloadManager.Query().setFilterById(id))?.use { rows ->
+      if (!rows.moveToFirst()) return@use null
       val state = rows.getInt(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
       val reason = rows.getInt(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-      return@use bundleOf(
-        "id" to rows.getLong(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)),
-        "manifestJson" to rows.getString(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_DESCRIPTION)),
+      bundleOf(
+        "id" to id,
+        "manifestJson" to manifestJson,
         "bytesWritten" to rows.getLong(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
         "status" to when (state) {
           DownloadManager.STATUS_SUCCESSFUL -> "ready"
@@ -43,7 +61,6 @@ internal class AppUpdateDownload(private val context: Context) {
         },
       )
     }
-    null
   }
 
   @Synchronized
@@ -58,18 +75,22 @@ internal class AppUpdateDownload(private val context: Context) {
     // storage and keep the unverified payload out of the system Downloads UI.
     val request = DownloadManager.Request(Uri.parse(url).normalizeScheme())
       .setTitle(TITLE)
-      .setDescription(manifestJson)
       .addRequestHeader("Accept-Encoding", "identity")
       .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "godbot-${UUID.randomUUID()}.part")
       .setVisibleInDownloadsUi(false)
       .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
     val id = manager.enqueue(request)
     if (id <= 0) throw IOException("Could not enqueue the update download.")
+    if (!preferences.edit().putLong("id", id).putString("manifest", manifestJson).commit()) {
+      remove(id)
+      throw IOException("Could not save the update download.")
+    }
     return id
   }
 
   fun remove(id: Long) {
     manager.remove(id)
+    if (id == preferences.getLong("id", -1)) preferences.edit().clear().apply()
     stagedApk(id).delete()
     File(installerCache, "$id.tmp").delete()
   }
