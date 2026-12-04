@@ -94,7 +94,7 @@ export function errorText(error: unknown): string {
   const code = (error as { code?: unknown })?.code
   if (rejected(error)) return t('The computer did not accept this phone. Show a new QR code on the computer and scan it again.')
   if (code === 'HOST_OFFLINE') return t('The computer is not connected to the Server. Check that Godbot is open and phone access is on.')
-  if (code === 'SERVER_UNREACHABLE') return t('Could not reach the Server. Check the network. If the computer\'s Server address changed, pair again under Computers.')
+  if (code === 'SERVER_UNREACHABLE') return t('Could not reach the Server. Check the network. If the computer\'s Server address changed, pair again under Connections.')
   if (code === 'RPC_TIMEOUT') return t('Connection timed out')
   if (code === 'TRANSPORT_CLOSED' || code === 'CLIENT_CLOSED') return t('Not connected to the computer yet.')
   return hostText(error instanceof Error ? error.message : String(error))

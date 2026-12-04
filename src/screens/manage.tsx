@@ -1297,9 +1297,9 @@ export function Computers({ navigation }: any) {
   const forget = (id: string, name: string) => confirmDanger(t('Forget {name}?', { name }), t('Forget'), () => { void removeComputer(id).then(next => { setList(next); if (computer?.hostDeviceId === id) actions.reload() }) })
   return (
     <Screen title="">
-      <BackRow title={t('Computers')} onBack={() => navigation.goBack()} />
+      <BackRow title={t('Connections')} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-        {!DEMO && <Section label={t('Remote computers')}><Row label={t('Remote computers')} onPress={() => actions.machines(team?.prefs)} /></Section>}
+        {!DEMO && <Section><Row label={t('Remote Access')} onPress={() => actions.machines(team?.prefs)} /></Section>}
         <Section label={t('Godbot teams')}>
           {list.map(item => {
             const active = item.hostDeviceId === computer?.hostDeviceId
@@ -1320,7 +1320,7 @@ export function Computers({ navigation }: any) {
               </View>
             )
           })}
-          <Row label={t('Add a computer')} onPress={actions.add} />
+          <Row label={t('Pair a Godbot team')} onPress={actions.add} />
         </Section>
       </ScrollView>
     </Screen>

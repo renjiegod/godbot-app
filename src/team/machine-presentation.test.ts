@@ -18,9 +18,9 @@ test('machine controls, known host reasons and failure diagnostics use the selec
   const saved = getLang()
   try {
     const labels = [
-      'Desktop', 'Online', 'Reconnect', 'Display', 'Direct', 'Pair a remote computer',
-      'On your Mac or Linux computer, open Godbot Computer Host and create a pairing offer. Scan its QR code or paste its link here.',
-      'This code pairs a Godbot team. Create a pairing offer in Godbot Computer Host to pair a remote computer.',
+      'Desktop', 'Online', 'Reconnect', 'Display', 'Direct', 'Pair a remote device',
+      'On your Mac or Linux device, open Godbot Computer Host and create a pairing offer. Scan its QR code or paste its link here.',
+      'This code pairs a Godbot team. Create a pairing offer in Godbot Computer Host to pair a remote device.',
       'Desktop sent no frames', 'Desktop connection failed', 'Incompatible computer host', 'Terminal input queue is full',
       'Terminal input was not acknowledged', 'Could not initialize the terminal renderer', 'Unexpected terminal document',
       'Terminal renderer stopped', 'Could not load the terminal renderer', 'Computer locked',
@@ -31,6 +31,10 @@ test('machine controls, known host reasons and failure diagnostics use the selec
     for (const key of labels) assert.equal(t(key), key)
     setLang('zh')
     for (const key of labels) assert.match(t(key), /\p{Script=Han}/u, key)
+    assert.equal(t('Remote Access'), '远程访问')
+    assert.equal(t('Connections'), '连接')
+    assert.equal(t('Devices'), '设备')
+    assert.equal(t('Pair device'), '配对设备')
     assert.notEqual(t('Text to send'), t('Send text'))
     assert.match(t(machineError({ code: 'INPUT_REVOKED' })), /控制权限已撤销/u)
     assert.deepEqual(['Left arrow', 'Right arrow', 'Backspace', 'Enter'].map(key => t(key)), ['向左键', '向右键', '退格键', '回车键'])

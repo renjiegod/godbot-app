@@ -153,7 +153,7 @@ function DrawerContent() {
       {!DEMO && (
         <Pressable accessibilityRole="button" onPress={() => computers.machines(team?.prefs)}
           style={[styles.remoteComputers, { borderTopColor: p.line }]}>
-          <Text style={[typeScale.rowName, { color: p.ink }]}>{t('Remote computers')}</Text>
+          <Text style={[typeScale.rowName, { color: p.ink }]}>{t('Remote Access')}</Text>
           <ChevronRightIcon size={16} color={p.ink2} />
         </Pressable>
       )}
@@ -289,7 +289,7 @@ function ChatScreenB({ route, navigation }: any) {
         <ActivityIndicator color={p.accent} />
         <Text style={[typeScale.caption, { color: p.ink3, textAlign: 'center' }]}>{error ?? t('Connecting…')}</Text>
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Settings', { screen: 'Computers', initial: false })} hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
-          <Text style={[typeScale.caption, { color: p.accent }]}>{t('Computers')}</Text>
+          <Text style={[typeScale.caption, { color: p.accent }]}>{t('Connections')}</Text>
         </Pressable>
       </View>
     </View>

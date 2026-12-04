@@ -50,7 +50,7 @@ export function Pair({ identity, offer, machineEntry = false, onPaired, onMachin
     } catch (failure) {
       const code = String((failure as { code?: unknown })?.code ?? '')
       setError(preview.kind === 'machine' && ['NOT_PAIRED','PAIRING_REJECTED','INVALID_CODE','EXPIRED_CODE'].includes(code)
-        ? 'Get a new offer on the computer.' : errorText(failure))
+        ? 'Get a new pairing offer from the device.' : errorText(failure))
     }
     finally { await connecting.current?.close().catch(() => {}); connecting.current = null; busyRef.current = false; if (mounted.current) setBusy(false) }
   }, [identity, onPaired, onMachine])
@@ -75,17 +75,18 @@ export function Pair({ identity, offer, machineEntry = false, onPaired, onMachin
     } catch(error){ setError(errorText(error)) }
   }
   if (confirm !== null) {
+    const devicePairing = confirm.kind === 'machine'
     return (
       <View style={[styles.center, { flex: 1, backgroundColor: p.main, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
-        <Text style={[typeScale.largeTitle, { color: p.ink, textAlign: 'center' }]}>{t('Pair with this computer?')}</Text>
+        <Text style={[typeScale.largeTitle, { color: p.ink, textAlign: 'center' }]}>{t(devicePairing ? 'Pair with this device?' : 'Pair with this computer?')}</Text>
         <View style={[styles.offer, { backgroundColor: p.card, borderColor: p.line }]}>
-          <Text style={[typeScale.small, { color: p.ink3 }]}>{t('Computer')}</Text>
+          <Text style={[typeScale.small, { color: p.ink3 }]}>{t(devicePairing ? 'Device' : 'Computer')}</Text>
           <Text style={[typeScale.settingsRow, { color: p.ink, marginBottom: 10 }]} accessibilityLabel="pair-computer-name">{confirm.name || '—'}</Text>
           <Text style={[typeScale.small, { color: p.ink3 }]}>{t('Server')}</Text>
           <Text style={[typeScale.settingsRow, { color: p.ink }]} accessibilityLabel="pair-server">{confirm.server}</Text>
-          {confirm.kind === 'machine' ? <Text style={{color:p.ink2,marginTop:12}}>{t('Host fingerprint')} · {identityFingerprint(confirm.offer.hostKey)}</Text> : null}
+          {devicePairing ? <Text style={{color:p.ink2,marginTop:12}}>{t('Host fingerprint')} · {identityFingerprint(confirm.offer.hostKey)}</Text> : null}
         </View>
-        <Text style={[typeScale.small, { color: p.ink2, marginTop: 12, textAlign: 'center' }]}>{t('Only pair with a computer you set up yourself.')}</Text>
+        <Text style={[typeScale.small, { color: p.ink2, marginTop: 12, textAlign: 'center' }]}>{t(devicePairing ? 'Only pair with a device you set up yourself.' : 'Only pair with a computer you set up yourself.')}</Text>
         <View style={[styles.pairRow, { justifyContent: 'center', marginTop: 20 }]}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Cancel')} disabled={busy} onPress={() => { setConfirm(null); setLink(''); onCancel?.() }}
             style={[styles.button, { backgroundColor: p.hover, opacity: busy ? 0.35 : 1 }]}>
@@ -103,9 +104,9 @@ export function Pair({ identity, offer, machineEntry = false, onPaired, onMachin
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: p.main }}>
       <ScrollView contentContainerStyle={[styles.center, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
-        <Text style={[typeScale.largeTitle, { color: p.ink, textAlign: 'center' }]}>{t(machineEntry ? 'Pair a remote computer' : 'Pair with your computer')}</Text>
+        <Text style={[typeScale.largeTitle, { color: p.ink, textAlign: 'center' }]}>{t(machineEntry ? 'Pair a remote device' : 'Pair with your computer')}</Text>
         <Text style={[typeScale.settingsRow, { color: p.ink2, marginTop: 12, textAlign: 'center' }]}>{t(machineEntry
-          ? 'On your Mac or Linux computer, open Godbot Computer Host and create a pairing offer. Scan its QR code or paste its link here.'
+          ? 'On your Mac or Linux device, open Godbot Computer Host and create a pairing offer. Scan its QR code or paste its link here.'
           : 'On the computer, open Godbot, go to Settings → Phone and show a QR code. Then scan it here.')}</Text>
         <View style={[styles.camera, { backgroundColor: p.sidebar, borderColor: p.line }]}>
           {permission?.granted
@@ -126,7 +127,7 @@ export function Pair({ identity, offer, machineEntry = false, onPaired, onMachin
         </View>
         {busy ? <ActivityIndicator style={{ marginTop: 20 }} color={p.accent} /> : null}
         {error ? <Text style={[typeScale.settingsRow, { color: p.danger, marginTop: 12, textAlign: 'center' }]} accessibilityRole="alert">{t(error)}</Text> : null}
-        {!machineEntry && onMachines && <Pressable accessibilityRole="button" onPress={onMachines} disabled={busy} style={{minHeight:48,justifyContent:"center"}}><Text style={{color:p.accent}}>{t("Remote computers")}</Text></Pressable>}
+        {!machineEntry && onMachines && <Pressable accessibilityRole="button" onPress={onMachines} disabled={busy} style={{minHeight:48,justifyContent:"center"}}><Text style={{color:p.accent}}>{t('Remote Access')}</Text></Pressable>}
         {onCancel !== undefined ? (
           <Pressable accessibilityRole="button" onPress={onCancel} hitSlop={8} style={{ marginTop: 20, minHeight: 44, justifyContent: 'center' }}>
             <Text style={[typeScale.settingsRow, { color: p.ink2 }]}>{t('Cancel')}</Text>

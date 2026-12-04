@@ -27,7 +27,7 @@
 2. On your computer, open **Godbot → Settings → Phone**. Enter your Godbot Server’s WebSocket URL, such as `wss://relay.example.com/v1/link`, enable phone access, and show the pairing QR code.
 3. On Android, tap **Use the camera** to scan the code, or paste the pairing link. Check the computer and server shown before tapping **Pair**.
 
-Open a Bot and send a message to confirm your link. Use **Settings → Computers** to pair or switch teams. If the app asks for a Godbot upgrade, update Godbot on that computer and reconnect.
+Open a Bot and send a message to confirm your link. Use **Settings → Connections** to pair or switch teams. If the app asks for a Godbot upgrade, update Godbot on that computer and reconnect.
 
 ## What you can do
 
@@ -36,9 +36,9 @@ Open a Bot and send a message to confirm your link. Use **Settings → Computers
 - **Track and review work.** Open **Work board** in the team drawer or long-press a message to create a draft. Assign it to a Bot, request changes, and accept the current evidence. Your paired computer saves the same item for Web and Android.
 - **Manage the team.** Edit Bots and groups, review memory and schedules, and inspect team usage and settings.
 
-## Remote computers
+## Remote Access
 
-Open **Remote computers** from the drawer, **Settings → Computers**, or the first pairing screen. On the target, set up [Godbot Computer Host](https://github.com/renjiegod/godbot/tree/main/computer-host) and create a machine pairing offer. Scan it or paste the link and confirm the displayed host fingerprint. Computer pairings are saved separately from team pairings.
+Open **Remote Access** from the drawer, **Settings → Connections**, or the first pairing screen. On the target, set up [Godbot Computer Host](https://github.com/renjiegod/godbot/tree/main/computer-host) and create a device pairing offer. Scan it or paste the link and confirm the displayed host fingerprint. Remote device pairings are saved separately from team pairings.
 
 - **View desktop** opens the target display in view-only mode. Select **Request control** to ask the host for pointer and keyboard access. Use the trackpad to move the pointer, tap, drag with a long press, or scroll with two fingers. Open **Keyboard** for composed text and shortcuts, and **Display settings** for monitor selection, zoom, and connection details.
 - **Open terminal** asks for a separate shell grant and shows the account on the target. It also works on headless Linux. Leaving the app in the background ends the machine session.

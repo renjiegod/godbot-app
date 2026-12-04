@@ -204,9 +204,9 @@ export function RemoteComputers({
             borderBottomColor: p.line,
           }}
         >
-          <Action label={target ? 'Computers' : 'Back'} onPress={back} />
+          <Action label={target ? 'Devices' : 'Back'} onPress={back} />
           <Text style={{ flex: 1, flexShrink: 1, textAlign: 'center', color: p.ink2, fontWeight: '600' }}>
-            {t('Remote computers')}
+            {t('Remote Access')}
           </Text>
           {target ? (
             <Action
@@ -223,14 +223,14 @@ export function RemoteComputers({
       )}
       {!target ? (
         <ScrollView contentContainerStyle={{ padding: 18, gap: 12 }}>
-          <Text style={[typeScale.largeTitle, { color: p.ink }]}>{t('Computers')}</Text>
+          <Text style={[typeScale.largeTitle, { color: p.ink }]}>{t('Devices')}</Text>
           {!items.length ? (
             <View style={{ padding: 18, backgroundColor: p.card, borderRadius: 12, gap: 10 }}>
-              <Text style={{ color: p.cardInk, fontWeight: '600' }}>{t('Pair your first computer')}</Text>
+              <Text style={{ color: p.cardInk, fontWeight: '600' }}>{t('No paired devices')}</Text>
               <Text style={{ color: p.cardSecondary }}>
-                {t('Create a pairing offer in Godbot Computer Host on your Mac or Linux computer.')}
+                {t('Create a pairing offer in Godbot Computer Host on your Mac or Linux device.')}
               </Text>
-              <Action label="Pair computer" primary onPress={onPair} />
+              <Action label="Pair device" primary onPress={onPair} />
             </View>
           ) : (
             items.map((item) => (
@@ -392,7 +392,7 @@ export function RemoteComputers({
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 <Action label="Open new terminal" primary onPress={() => start('terminal')} />
-                <Action label="Back to computer" onPress={() => setEndedShell(null)} />
+                <Action label="Back to device" onPress={() => setEndedShell(null)} />
               </View>
             </View>
           )}
@@ -498,11 +498,11 @@ export function RemoteComputers({
                 </View>
               ))}
               <Action
-                label="Forget computer"
+                label="Forget device"
                 onPress={() =>
                   Alert.alert(
                     t('Forget {name}?', { name: target.name }),
-                    t('This removes this computer from this phone and closes its session.'),
+                    t('This removes the device from this phone and closes its session.'),
                     [
                       { text: t('Cancel'), style: 'cancel' },
                       {
@@ -520,7 +520,7 @@ export function RemoteComputers({
               />
               <Text style={{ color: p.ink2 }}>
                 {t(
-                  'To revoke access on the computer, open Godbot Computer Host and remove this phone from Paired controllers.',
+                  'To revoke access on the device, open Godbot Computer Host and remove this phone from Paired controllers.',
                 )}
               </Text>
               <Action label="Done" onPress={() => setInfo(false)} />

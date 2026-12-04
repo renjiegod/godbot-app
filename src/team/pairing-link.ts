@@ -17,7 +17,7 @@ export function previewPairing(uri: string, machineOnly = false): PairingPreview
   const machine = text.startsWith('godbot://computer-pair?')
   const offer = machine ? parseMachinePairingUri(text) : parsePairingUri(text)
   if (machineOnly && !machine) {
-    throw new Error('This code pairs a Godbot team. Create a pairing offer in Godbot Computer Host to pair a remote computer.')
+    throw new Error('This code pairs a Godbot team. Create a pairing offer in Godbot Computer Host to pair a remote device.')
   }
   return { offer, kind: machine ? 'machine' : 'team', server: serverLabel(offer.server), name: offer.name }
 }
