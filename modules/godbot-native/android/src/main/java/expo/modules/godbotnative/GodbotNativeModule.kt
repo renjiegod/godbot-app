@@ -9,17 +9,13 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.os.bundleOf
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import java.io.File
-import java.io.FileInputStream
 import java.lang.ref.WeakReference
-import java.security.MessageDigest
 
-/** The background keep-alive, file hashing and APK install the JS side cannot do itself. */
+/** Android services for the Godbot link, keyboard and app updates. */
 class GodbotNativeModule : Module() {
   companion object {
     private const val TICK_EVENT = "onKeepAliveTick"
@@ -67,6 +63,7 @@ class GodbotNativeModule : Module() {
   private val context: Context
     get() = appContext.reactContext?.applicationContext
       ?: throw CodedException("ERR_NO_CONTEXT", "The app context is not available", null)
+  private val appUpdate by lazy { AppUpdateDownload(context) }
 
   override fun definition() = ModuleDefinition {
     Name("GodbotNative")
@@ -116,17 +113,16 @@ class GodbotNativeModule : Module() {
       }
     }
 
-    AsyncFunction("sha256File") { path: String ->
-      val digest = MessageDigest.getInstance("SHA-256")
-      FileInputStream(fileOf(path)).use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-          val read = input.read(buffer)
-          if (read < 0) break
-          digest.update(buffer, 0, read)
-        }
-      }
-      digest.digest().joinToString("") { "%02x".format(it) }
+    Function("appUpdateDownload") { appUpdate.status() }
+
+    Function("startAppUpdateDownload") { url: String, manifestJson: String ->
+      appUpdate.start(url, manifestJson)
+    }
+
+    Function("removeAppUpdateDownload") { id: Long -> appUpdate.remove(id) }
+
+    AsyncFunction("prepareAppUpdate") { id: Long, size: Long, sha256: String ->
+      appUpdate.prepare(id, size, sha256)
     }
 
     Function("canInstallPackages") {
@@ -139,13 +135,8 @@ class GodbotNativeModule : Module() {
       context.startActivity(intent)
     }
 
-    Function("installApk") { path: String ->
-      val file = fileOf(path)
-      val uri = FileProvider.getUriForFile(context, context.packageName + ".godbot.files", file)
-      val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(uri, "application/vnd.android.package-archive")
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-      context.startActivity(intent)
+    Function("openAppUpdateInstaller") { id: Long ->
+      appContext.currentActivity?.let { appUpdate.openInstaller(it, id) } ?: false
     }
   }
 
@@ -162,12 +153,5 @@ class GodbotNativeModule : Module() {
     } catch (_: SecurityException) {
       false
     }
-  }
-
-  private fun fileOf(path: String): File {
-    val clean = if (path.startsWith("file://")) Uri.parse(path).path ?: path else path
-    val file = File(clean)
-    if (!file.isFile) throw CodedException("ERR_NO_FILE", "No file at $clean", null)
-    return file
   }
 }

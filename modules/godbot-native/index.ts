@@ -1,5 +1,12 @@
 import { requireOptionalNativeModule, type EventSubscription } from 'expo-modules-core'
 
+export interface NativeAppUpdateDownload {
+  id: number
+  manifestJson: string
+  bytesWritten: number
+  status: 'downloading' | 'waiting' | 'ready' | 'failed' | 'no-space'
+}
+
 export interface GodbotNativeModule {
   /**
    * Starts the foreground service that keeps the link alive in the background, and saves
@@ -21,14 +28,17 @@ export interface GodbotNativeModule {
    * Resolves which one opened: 'maker' or 'app'.
    */
   openAutoStartSettings(): string
-  /** Lowercase hex SHA-256 of a file, read in chunks so a large APK never sits in memory. */
-  sha256File(path: string): Promise<string>
+  appUpdateDownload(): NativeAppUpdateDownload | null
+  startAppUpdateDownload(url: string, manifestJson: string): number | null
+  removeAppUpdateDownload(id: number): void
+  /** Checks the APK's size and SHA-256 while staging it for the installer. */
+  prepareAppUpdate(id: number, size: number, sha256: string): Promise<boolean>
   /** Whether Android lets this app hand an APK to the installer. */
   canInstallPackages(): boolean
   /** Opens the system page where the person allows installs from this app. */
   openInstallPermission(): void
-  /** Hands an APK in the cache's updates/ folder to the system installer. */
-  installApk(path: string): void
+  /** Opens the system installer from a focused activity using the verified APK. */
+  openAppUpdateInstaller(id: number): boolean
 }
 
 // Null in demo builds run outside Android and in tests; callers treat it as "not available".

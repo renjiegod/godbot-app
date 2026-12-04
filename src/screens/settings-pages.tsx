@@ -1,5 +1,5 @@
 // Modified for Godbot. See NOTICE.
-import { Children, Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Children, Fragment, useEffect, useRef, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -10,7 +10,7 @@ import { capabilityStatusFor, capabilityStatusText, unapprovedCapabilitiesFor } 
 import { useTeam } from '../team/context.tsx'
 import { keyEditable, keyOutside, keyState, type ProviderKey } from '../team/provider-key.ts'
 import { useAppUpdate, type AppUpdateCheck } from '../team/app-update-context.tsx'
-import { currentVersionName, getAppUpdateInstall, installAppUpdate, subscribeAppUpdateInstall, type AppUpdateInstall } from '../team/app-update-run.ts'
+import { currentVersionName, useAppUpdateDownload, type AppUpdateDownload } from '../team/app-update-run.ts'
 import { canInstall, pluginUpdateText, UPDATE_MODES, waitingText, type PluginUpdate, type UpdateMode } from '../team/plugin-update.ts'
 import { debugPush } from '../team/push-receive.ts'
 import { t } from '../ui/i18n.ts'
@@ -822,13 +822,17 @@ export function Updates({ navigation }: any) {
   )
 }
 
-function appUpdateHint(state: AppUpdateCheck | AppUpdateInstall | { status: 'checking' }): string | undefined {
+function appUpdateHint(state: AppUpdateCheck | AppUpdateDownload | { status: 'checking' | 'verifying' }): string | undefined {
   switch (state.status) {
     case 'idle': return undefined
     case 'checking': return t('Checking…')
     case 'current': return t('Up to date')
     case 'newer': return t('Godbot {version} for Android is available', { version: state.manifest.versionName })
     case 'downloading': return t('Downloading Godbot {version}…', { version: state.manifest.versionName })
+    case 'waiting': return t('Waiting to resume the update download…')
+    case 'ready': return t('Godbot {version} is downloaded and ready to install.', { version: state.manifest.versionName })
+    case 'failed': return t('The update download could not finish. Try again.')
+    case 'no-space': return t('There is not enough storage for the update download.')
     case 'verifying': return t('Checking the download…')
     case 'error': return state.error
   }
@@ -840,9 +844,9 @@ function downloadSpeed(bytesPerSecond: number): string {
   return `${Math.round(bytesPerSecond)} B/s`
 }
 
-function AppDownloadProgress({ manifest, bytesWritten, bytesPerSecond }: Extract<AppUpdateInstall, { status: 'downloading' }>) {
+function AppDownloadProgress({ manifest, bytesWritten, bytesPerSecond }: Pick<AppUpdateDownload, 'manifest' | 'bytesWritten'> & { bytesPerSecond: number }) {
   const { p } = useTheme()
-  const progress = Math.min(100, bytesWritten / manifest.size * 100)
+  const progress = Math.max(0, Math.min(100, bytesWritten / manifest.size * 100))
   const percent = Math.floor(progress)
   return (
     <View style={styles.downloadProgress}>
@@ -870,10 +874,12 @@ export function About({ navigation }: any) {
   const [versions, setVersions] = useState<{ update?: { current?: string }; current?: string; dsh?: { current?: string } | null } | null>(null)
   const [testNote, setTestNote] = useState<string | null>(null)
   const { result, checking, check } = useAppUpdate()
-  const [installError, setInstallError] = useState<{ sha256: string; message: string } | null>(null)
-  const activeInstall = useSyncExternalStore(subscribeAppUpdateInstall, getAppUpdateInstall)
-  const appUpdate = activeInstall ?? (checking ? { status: 'checking' as const } : result)
+  const { download, inProgress, bytesPerSecond, verifying, error, clearError, start, install } = useAppUpdateDownload(useIsFocused())
+  const appUpdate = verifying ? { status: 'verifying' as const } : download ?? (checking ? { status: 'checking' as const } : result)
   const offered = result.status === 'newer' ? result.manifest : undefined
+  const ready = download?.status === 'ready' ? download : undefined
+  const downloadable = offered ?? download?.manifest
+  const notes = (download?.manifest ?? offered)?.notes?.trim()
   useEffect(() => {
     void call('update-check').then(v => setVersions(v as typeof versions)).catch(() => {})
   }, [])
@@ -887,17 +893,10 @@ export function About({ navigation }: any) {
       (f: Error) => setTestNote(`${t('The test notification could not be shown')}: ${f?.message ?? String(f)}`))
   }
   const checkApp = () => {
-    setInstallError(null)
+    clearError()
     check?.()
   }
-  const installApp = () => {
-    if (offered === undefined) return
-    setInstallError(null)
-    void installAppUpdate(offered).catch((cause: unknown) => {
-      setInstallError({ sha256: offered.sha256, message: cause instanceof Error ? cause.message : String(cause) })
-    })
-  }
-  const busy = checking || activeInstall !== null
+  const busy = inProgress || verifying
   return (
     <Screen><Back title={t('About')} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
@@ -910,14 +909,16 @@ export function About({ navigation }: any) {
         {testNote !== null ? <Text style={[typeScale.small, { color: p.ink2, paddingHorizontal: 18, marginTop: 8 }]} accessibilityLabel="test-push-result">{testNote}</Text> : null}
         <Section label={t('Phone app')}>
           <View>
-            <Row label={t('Check for app updates')} hint={appUpdateHint(appUpdate)} onPress={busy || check === undefined ? undefined : checkApp} />
-            {appUpdate.status === 'downloading' ? <AppDownloadProgress {...appUpdate} /> : null}
-            {offered?.notes?.trim() ? <Text style={[typeScale.small, styles.appReleaseNotes, { color: p.ink2 }]}>{offered.notes.trim()}</Text> : null}
-            {installError !== null && installError.sha256 === offered?.sha256
-              ? <Text accessibilityRole="alert" style={[typeScale.small, styles.appReleaseNotes, { color: p.danger }]}>{installError.message}</Text>
+            <Row label={t('Check for app updates')} hint={appUpdateHint(appUpdate)} onPress={busy || checking || check === undefined ? undefined : checkApp} />
+            {download !== null && inProgress ? <AppDownloadProgress {...download} bytesPerSecond={bytesPerSecond} /> : null}
+            {notes ? <Text style={[typeScale.small, styles.appReleaseNotes, { color: p.ink2 }]}>{notes}</Text> : null}
+            {error !== null
+              ? <Text accessibilityRole="alert" style={[typeScale.small, styles.appReleaseNotes, { color: p.danger }]}>{error}</Text>
               : null}
           </View>
-          {offered !== undefined && !busy ? <Row label={t('Download and install')} onPress={installApp} /> : null}
+          {ready !== undefined && !busy ? <Row label={t('Install the downloaded update')} onPress={() => void install(ready)} /> : null}
+          {downloadable !== undefined && !busy && !checking && (ready === undefined || downloadable.versionCode > ready.manifest.versionCode)
+            ? <Row label={t('Download and install')} onPress={() => start(downloadable)} /> : null}
         </Section>
         <Section label={t('Licenses')}>
           <Row label="Godbot" hint="github.com/renjiegod/godbot" onPress={() => void Linking.openURL('https://github.com/renjiegod/godbot')} />
