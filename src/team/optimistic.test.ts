@@ -26,6 +26,17 @@ test('update-bot shallow-merges the patch into that bot', () => {
   assert.equal(team.bots[0].color, '#111111')
 })
 
+test('a routing edit waits for the host revision and never overlays a state reply', () => {
+  const previous = { mode: 'fixed', revision: 3, profiles: [], rules: [], defaultCandidates: [] } as const
+  const updated = { ...team, bots: [{ ...team.bots[0], agentRouting: { ...previous, profiles: [], rules: [], defaultCandidates: [] } }, team.bots[1]] }
+  const payload = { id: 'b1', agentRouting: { ...previous, mode: 'auto' } }
+  assert.equal(optimistic(updated, 'update-bot', payload), updated)
+  assert.equal(withWrites(updated, [{ endpoint: 'update-bot', payload }]), updated)
+  const renamed = optimistic(updated, 'update-bot', { ...payload, name: 'Lead' })
+  assert.equal(renamed?.bots[0].name, 'Lead')
+  assert.equal(renamed?.bots[0].agentRouting?.mode, 'fixed')
+})
+
 test('update-bot clears effort on null and workDir on empty', () => {
   const next = optimistic(team, 'update-bot', { id: 'b1', effort: null, workDir: '' })!
   assert.equal('effort' in next.bots[0], false)
@@ -188,7 +199,10 @@ test('switching to a computer with a lower revision clears the old team and acce
     callBot: async (client: { host: string }, endpoint: string, payload: unknown) => {
       sent.push({ host: client.host, endpoint, payload })
       if (endpoint === 'state') return byHost[client.host]
-      if (endpoint === 'hello') return { api: 1, capabilities: [], boot: `boot-${client.host}`, seq: 0, plugin: { name: 'dsh-godbot' } }
+      if (endpoint === 'hello') return {
+        api: 1, capabilities: client.host === 'host-a' ? ['agent-routing'] : ['bot-failover'],
+        boot: `boot-${client.host}`, seq: 0, plugin: { name: 'dsh-godbot' },
+      }
       if (endpoint === 'notices') return { reset: false }
       return {}
     },
@@ -220,6 +234,11 @@ test('switching to a computer with a lower revision clears the old team and acce
     const onA = render(compA)
     assert.equal(onA.team?.revision, 10)
     assert.equal(onA.team?.bots[0].name, 'Alpha')
+    assert.equal((sent.findLast(entry => entry.endpoint === 'state')?.payload as { agentRouting?: boolean }).agentRouting, true)
+    await onA.call('chat', { botId: 'a1' })
+    const routedRead = sent.findLast(entry => entry.endpoint === 'chat')
+    assert.deepEqual(routedRead?.payload, { botId: 'a1', agentRouting: true })
+    assert.equal((routedRead?.state as { agentRouting?: boolean }).agentRouting, true)
 
     // Switch to computer B whose revision (2) is lower than computer A's (10).
     cursor = 0; refCursor = 0; cbCursor = 0; effectCursor = 0; pendingEffects = []
@@ -236,6 +255,9 @@ test('switching to a computer with a lower revision clears the old team and acce
     const writeCall = sent.findLast(entry => entry.endpoint === 'update-bot')
     assert.equal(writeCall?.host, 'host-b')
     assert.equal((writeCall?.state as { since?: number })?.since, 2)
+    assert.equal((writeCall?.state as { agentRouting?: boolean }).agentRouting, undefined)
+    await onB.call('chat', { botId: 'b1' })
+    assert.deepEqual(sent.findLast(entry => entry.endpoint === 'chat')?.payload, { botId: 'b1' })
   } finally {
     for (const effect of effects) effect?.cleanup?.()
     hooks.deregister()

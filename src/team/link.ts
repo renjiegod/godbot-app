@@ -43,6 +43,7 @@ const PENDING_MUTATING = new Set([
   'secret-set',
   'secret-allow',
   'secret-cancel',
+  'set-agent-route',
 ])
 
 // Profile photos travel by reference and are fetched once per content hash
@@ -64,6 +65,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
   const writes = useRef<Write[]>([])
   const liveKey = useRef<string | undefined>(undefined)
   const modelsKey = useRef('')
+  const agentRouting = useRef(false)
   const boot = useRef<Hello['boot'] | undefined>(undefined)
   const pollRef = useRef<() => void>(() => {})
   const hostRef = useRef(computer.hostDeviceId)
@@ -75,6 +77,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
     writes.current = []
     liveKey.current = undefined
     modelsKey.current = ''
+    agentRouting.current = false
     boot.current = undefined
     setTeam(null)
     setOnline(false)
@@ -89,6 +92,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
     live: liveKey.current,
     models: modelsKey.current,
     sessionOrder: true,
+    ...(agentRouting.current ? { agentRouting: true } : {}),
   }), [])
 
   function fetchPhoto(botId: string, ref: string) {
@@ -150,10 +154,13 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
       if (OPTIMISTIC.has(endpoint)) writes.current.push(write)
       setTeam(prev => optimistic(prev, endpoint, write.payload))
       try {
-        const answer = await callBotState<unknown>(client, endpoint, payload, stateRequest())
+        const chat = endpoint === 'chat' || endpoint === 'room-chat'
+        const request = agentRouting.current && chat ? { ...write.payload, agentRouting: true } : payload
+        const answer = await callBotState<unknown>(client, endpoint, request, stateRequest())
         writes.current = writes.current.filter(entry => entry !== write)
         if (answer.state !== undefined && clientRef.current === client) apply(answer.state)
-        else if (PENDING_MUTATING.has(endpoint) && clientRef.current === client) pollRef.current()
+        else if (clientRef.current === client && (PENDING_MUTATING.has(endpoint) ||
+          (endpoint === 'update-bot' && write.payload.agentRouting !== undefined))) pollRef.current()
         return answer.value
       } finally {
         writes.current = writes.current.filter(entry => entry !== write)
@@ -175,6 +182,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
     writes.current = []
     liveKey.current = undefined
     modelsKey.current = ''
+    agentRouting.current = false
     boot.current = undefined
     clientRef.current = undefined
     setTeam(null)
@@ -214,6 +222,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
     // The manager's state, as the screens show it. A new link reads the team at once.
     const sync = (snap: LinkSnapshot) => {
       if (stopped || snap.host !== computer.hostDeviceId) return
+      agentRouting.current = snap.hello?.capabilities.includes('agent-routing') === true
       if (snap.client !== clientRef.current) {
         clientRef.current = snap.client
         clearTimeout(timer)

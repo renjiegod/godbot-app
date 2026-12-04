@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
 import { downloadFile } from '../team/file-download.ts'
 import * as Sharing from 'expo-sharing'
-import type { Approval, Bot, DelegatedToolsRef, Question, Room } from '../connection.ts'
+import type { AgentRoute, Approval, Bot, DelegatedToolsRef, Question, Room } from '../connection.ts'
 import { createChatCache, joinChatItems } from '../team/chat-cache.ts'
 import { connectorCanConnectOnMobile } from '../team/connectors.ts'
 import { useTeam } from '../team/context.tsx'
@@ -13,6 +13,7 @@ import { anchoredItems } from '../../godbot/shared/work-board.js'
 import { agentNameOf, signInPlace } from '../team/local-sign-in.ts'
 import { cardOrigin, partWork, worksInBackground } from '../team/bot-sessions.ts'
 import { LocalSignIn } from './chat/local-sign-in.tsx'
+import { AgentRouteBar } from './agent-routing.tsx'
 import { FailoverActivity } from './bot-failover.tsx'
 import { markSeen } from '../team/seen.ts'
 import { messageClock, t } from '../ui/i18n.ts'
@@ -44,7 +45,7 @@ const POLL_MS = 15_000
 // is the safe area, which the keyboard covers.
 const KEYBOARD_GAP = 6
 
-interface ChatPage { sessionId?: string; items: ChatItem[]; cursor: unknown; inlineTools?: boolean }
+interface ChatPage { sessionId?: string; items: ChatItem[]; cursor: unknown; inlineTools?: boolean; agentRoute?: AgentRoute | null }
 interface ChatWindow { key: string; page: ChatPage | null; older: ChatItem[]; olderCursor?: unknown }
 
 // A refreshed page reuses the item objects that did not change, so the memoized
@@ -577,6 +578,8 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
 
   const empty = page !== null && rows.length === 0
   const failover = bot?.failoverHistory?.find(row => row.sessionId === sessionId)
+  const agentRoute = team?.agentRoutes !== undefined ? team.agentRoutes[sessionId]
+    : page?.sessionId === sessionId ? page?.agentRoute : undefined
   const scheduleSession = boardPart ?? bot?.sessionId ?? room?.sessionId ?? page?.sessionId ?? id
   return (
     <PhotoViewerCtx.Provider value={setPhotos}>
@@ -585,6 +588,9 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       {bot && !gone && hello?.capabilities?.includes('bot-deliveries')
         ? <BotDeliveries key={chatKey} botId={bot.id} sessionId={sessionId} /> : null}
       {failover && <FailoverActivity row={failover} navigation={navigation} />}
+      {bot && !gone && hello?.capabilities.includes('agent-routing') === true ?
+        <AgentRouteBar key={chatKey} bot={bot} sessionId={sessionId} route={agentRoute}
+          writable={online && !team?.readOnly && !sessionReadOnly && !running && !background} /> : null}
       {room !== undefined && (room as { goal?: Goal }).goal ? <GoalBar goal={(room as { goal?: Goal }).goal!} p={p} /> : null}
       <View style={styles.list} onLayout={event => setViewportWidth(event.nativeEvent.layout.width)}>
         {gone

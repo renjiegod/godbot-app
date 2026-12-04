@@ -18,6 +18,7 @@ import { botPrivacyBlock, isLocalModel, modelRoute, sessionFigures, sessionUsage
 import { conversationOfPart, currentPart } from '../team/bot-sessions.ts'
 import { SessionIdLine } from '../ui/copy-id.tsx'
 import { connectorRows } from '../team/connectors.ts'
+import { AgentRoutingEditor } from './agent-routing.tsx'
 import { BotFailoverEditor, FailoverActivity } from './bot-failover.tsx'
 import { folderPlan, type FolderPlan, type FoldersView } from '../team/folders.ts'
 import { t } from '../ui/i18n.ts'
@@ -217,12 +218,13 @@ export function BotDetails({ route, navigation }: any) {
   const bot = botOf(team, route.params?.botId ?? '')
   if (bot === undefined) return <Screen title=""><BackRow title="" onBack={() => navigation.goBack()} /></Screen>
   return <BotDetailsContent key={bot.id} bot={bot} team={team} writable={online && !team?.readOnly}
+    hasRouting={hello?.capabilities.includes('agent-routing') === true}
     hasFailover={hello?.capabilities.includes('bot-failover') === true}
     hasSectionContext={hello?.capabilities.includes('section-context') === true} navigation={navigation} />
 }
 
-function BotDetailsContent({ bot, team, writable, hasFailover, hasSectionContext, navigation }: {
-  bot: Bot; team: TeamState | null; writable: boolean; hasFailover: boolean; hasSectionContext: boolean; navigation: any
+function BotDetailsContent({ bot, team, writable, hasRouting, hasFailover, hasSectionContext, navigation }: {
+  bot: Bot; team: TeamState | null; writable: boolean; hasRouting: boolean; hasFailover: boolean; hasSectionContext: boolean; navigation: any
 }) {
   const { p, dark } = useTheme()
   const insets = useSafeAreaInsets()
@@ -230,6 +232,7 @@ function BotDetailsContent({ bot, team, writable, hasFailover, hasSectionContext
   const open = useOpenWhenListed(navigation)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [failoverOpen, setFailoverOpen] = useState(false)
+  const [routingOpen, setRoutingOpen] = useState(false)
   const stats = useDetailStats(bot)
   const permissions = team?.permissions
   const save = (patch: Record<string, unknown>) => writable ? run('update-bot', { id: bot.id, ...patch }) : Promise.resolve(false)
@@ -277,12 +280,18 @@ function BotDetailsContent({ bot, team, writable, hasFailover, hasSectionContext
           <DetailTitle text={t('Working folder')} />
           <BotFolder bot={bot} navigation={navigation} writable={writable} />
           <BotRunMode bot={bot} team={team} writable={writable} save={save} />
-          {hasFailover ? <Section inset={0} label={t('Failover')}>
+          {hasRouting ? <Section inset={0} label={t('Agent routing')}>
+            <Row label={t(bot.agentRouting?.mode === 'auto' ? 'Automatic routing' : 'Fixed Agent')}
+              value={writable ? t('Configure') : undefined} onPress={writable ? () => setRoutingOpen(true) : undefined} />
+          </Section> : null}
+          {!hasRouting && hasFailover ? <Section inset={0} label={t('Failover')}>
             <Row label={t(bot.failover ? 'Enabled' : 'Disabled')} hint={locked ? t('This Bot uses a dedicated Agent binding.') : undefined} />
             {writable && !locked && (failoverOpen
               ? <BotFailoverEditor bot={bot} team={team} save={failover => save({ failover })} close={() => setFailoverOpen(false)} />
               : <Row label={t('Configure failover')} onPress={() => setFailoverOpen(true)} />)}
-            {bot.failoverHistory?.map(row => <FailoverActivity key={row.id} row={row} navigation={navigation} />)}
+          </Section> : null}
+          {bot.failoverHistory?.length ? <Section inset={0} label={t('Failover history')}>
+            {bot.failoverHistory.map(row => <FailoverActivity key={row.id} row={row} navigation={navigation} />)}
           </Section> : null}
           {bot.disabledSkills !== undefined ? <BotSkills bot={bot} run={run} writable={writable} /> : null}
           <BotCapabilities bot={bot} team={team} run={run} writable={writable} openLibrary={() => navigation.navigate('SharedCapabilities')} />
@@ -310,6 +319,7 @@ function BotDetailsContent({ bot, team, writable, hasFailover, hasSectionContext
           </Section> : null}
         </ScrollView>
       </KeyboardAvoidingView>
+      {routingOpen && hasRouting ? <AgentRoutingEditor bot={bot} writable={writable} onClose={() => setRoutingOpen(false)} /> : null}
     </Screen>
   )
 }

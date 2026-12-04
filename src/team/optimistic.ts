@@ -12,7 +12,10 @@ export function optimistic(team: TeamState | null, endpoint: string, payload: Re
     case 'update-bot': {
       const index = team.bots.findIndex(bot => bot.id === payload.id)
       if (index === -1) return team
-      const { id: _id, ...patch } = payload
+      // Routing writes use the host revision and eligibility checks. Only the host's
+      // reply can make a proposed policy effective.
+      const { id: _id, agentRouting: _agentRouting, ...patch } = payload
+      if (Object.keys(patch).length === 0) return team
       const bot: Bot = { ...team.bots[index], ...patch }
       // The computer reads `null`/`''` as "clear"; the state omits the key.
       if (patch.effort === null) delete bot.effort

@@ -27,6 +27,36 @@ export interface FailoverEvent {
   roomId?: string
 }
 
+export type AgentRouteSource = 'chat' | 'inbox' | 'group' | 'goal' | 'automation' | 'work'
+export type AgentRoutingMigration = 'unqualified-candidates' | 'backup-bots' | 'trigger-policy' | 'quota-backup'
+export interface AgentRoutingProfile {
+  id: string
+  name: string
+  model: string
+  effort?: string
+}
+export interface AgentRoutingRule {
+  source: AgentRouteSource
+  candidates: string[]
+}
+export interface AgentRouting {
+  mode: 'fixed' | 'auto'
+  revision: number
+  profiles: AgentRoutingProfile[]
+  rules: AgentRoutingRule[]
+  defaultCandidates: string[]
+}
+export interface AgentRoute {
+  profileId: string
+  name: string
+  model: string
+  status: 'ready' | 'running' | 'completed' | 'needs-recovery' | 'blocked'
+  reason?: string
+  generation: number
+  pinnedProfileId?: string
+  attempted?: { profileId: string; name: string; status: string; reason?: string }[]
+}
+
 // An option a local agent's model offers besides its thinking level, as the computer
 // describes it for every agent alike (godbot core/local-agents/model-options.js).
 export interface ModelOption {
@@ -74,6 +104,9 @@ export interface Bot {
   instructions?: string
   failover?: FailoverPolicy | null
   failoverHistory?: FailoverEvent[]
+  agentRouting?: AgentRouting
+  agentRoutingDraft?: AgentRouting
+  agentRoutingMigration?: AgentRoutingMigration[]
   sessionId?: string
   parts?: string[]
   partOrder?: string[]
@@ -204,8 +237,10 @@ export interface TeamState {
   rooms?: Room[]
   mainBotId?: string | null
   mainBotIds?: string[]
-  models?: { ref: string; name: string; id?: string; provider?: string; providerName?: string; needsKey?: boolean; options?: ModelOption[] }[]
+  models?: { ref: string; name: string; id?: string; provider?: string; providerName?: string; needsKey?: boolean; options?: ModelOption[]; agentRoutingEligible?: boolean }[]
   modelsKey?: string
+  agentRoutingAvailable?: boolean
+  agentRoutes?: Record<string, AgentRoute | null>
   defaultModel?: string | null
   permissions?: { options?: { value: string; name: string }[]; defaultPreset?: string } | null
   readOnly?: string | null

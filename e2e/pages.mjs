@@ -218,6 +218,8 @@ async function main() {
   console.log(`✓ paired through ${info.relay}`)
 
   const team0 = await state()
+  const hello = await channel('hello')
+  const hasRouting = hello.capabilities?.includes('agent-routing') === true
   const main = team0.bots.find(bot => bot.id === team0.mainBotId) ?? team0.bots[0]
   const botName = `E2E ${TAG}`
   const renamed = `E2E ${TAG} renamed`
@@ -313,6 +315,61 @@ async function main() {
     }
   })
 
+  if (hasRouting) await page('agent-routing', 'update-bot · set-agent-route', async (r) => {
+    const bot = await channel('create-bot', { name: 'Routing ' + TAG })
+    const routingState = () => channel('state', { agentRouting: true })
+    const hostBot = async () => (await routingState()).bots.find(entry => entry.id === bot.id)
+    try {
+      const model = (await routingState()).models?.find(row => row.agentRoutingEligible === true)
+      await openBotDetails(bot.name)
+      tap(await scrollTo(nodes => find(nodes, /^Fixed Agent\b/), 'the Agent routing row'))
+      await wait('the routing editor', 'Agent routing')
+      if (model) {
+        await tapOn('automatic routing', 'Automatic routing')
+        await tapOn('add an Agent profile', 'Add profile')
+        tap(await scrollTo(nodes => find(nodes, model.name), 'the eligible ACP model'))
+      }
+      await tapOn('save the routing policy', 'Save')
+      const mode = model ? 'auto' : 'fixed'
+      const configured = await until(hostBot, entry => entry?.agentRouting?.mode === mode &&
+        (entry.agentRouting.revision ?? 0) > 0, 'the Android routing write in the host')
+      r.write = 'Android routing write confirmed through Web'
+      if (model) {
+        const profile = configured.agentRouting.profiles[0]
+        const profileName = 'From Web ACP ' + TAG
+        if (profile?.model !== model.ref || configured.agentRouting.defaultCandidates[0] !== profile?.id) {
+          throw new Error('Android saved a different model or candidate order')
+        }
+        await channel('update-bot', { id: bot.id, agentRouting: { ...configured.agentRouting, profiles: [{ ...profile, name: profileName }] } })
+        await tapOn('return to the Bot chat', 'Back')
+        await waitFor(nodes => field(nodes, 'Message ' + bot.name), 'the open Bot chat')
+        await tapOn('the chat’s Agent route', 'Agent route')
+        tap(await waitFor(nodes => nodes.find(node => node.clickable && node.desc.startsWith(profileName)), 'the profile renamed on Web'))
+        await sleep(550)
+        tap(await waitFor(nodes => nodes.find(node => node.clickable && node.desc === 'Change'), 'confirm the session route change'))
+        const pinned = await until(routingState, team => team.agentRoutes?.[configured.sessionId]?.pinnedProfileId === profile.id,
+          'the Android session pin in the host')
+        r.read = 'Web routing edit read on Android'
+        r.write += ', Android session pin confirmed through Web'
+        shot('agent-routing-pin')
+        await tapOn('the pinned chat’s Agent route', 'Agent route')
+        await tapOn('restore automatic route selection', 'Choose by routing rules')
+        tap(await waitFor(nodes => nodes.find(node => node.clickable && node.desc === 'Change'), 'confirm automatic route selection'))
+        const earlier = pinned.agentRoutes[configured.sessionId].generation
+        await until(routingState, team => {
+          const route = team.agentRoutes?.[configured.sessionId]
+          return route !== undefined && !route.pinnedProfileId && route.generation > earlier
+        }, 'the Android pin clear in the host')
+        r.write += ', Android pin clear confirmed through Web'
+      } else {
+        r.read = 'Fixed routing read on Android (no eligible ACP model in harness)'
+      }
+      shot('agent-routing')
+    } finally {
+      await channel('delete-bot', { id: bot.id })
+    }
+  })
+
   await page('section-failover', 'section-save · memory-add · update-bot', async (r) => {
     const section = await channel('section-save', { name: 'Delivery ' + TAG, description: 'From Web ' + TAG })
     const bot = await channel('create-bot', { name: 'Failover ' + TAG, sectionId: section.id })
@@ -344,20 +401,24 @@ async function main() {
       await wait('the Web memory edit displayed on Android', memory + ' edited')
       shot('section-context')
 
-      await relaunch()
-      await openBotDetails(bot.name)
-      tap(await scrollTo(nodes => find(nodes, 'Configure failover'), 'Configure failover'))
-      tap(await scrollTo(nodes => find(nodes, 'Add backup Bot'), 'Add backup Bot'))
-      await tapOn('the backup Bot', main.name)
-      tap(await scrollTo(nodes => find(nodes, 'Save'), 'Save the failover policy'))
-      await until(hostBot, entry => entry.failover?.bots?.[0] === main.id, 'the Android failover policy on Web')
-      await channel('update-bot', { id: bot.id, failover: null })
-      await relaunch()
-      await openBotDetails(bot.name)
-      await scrollTo(nodes => find(nodes, 'Disabled'), 'failover disabled after the Web edit')
-      shot('failover')
-      r.read = 'Web description, memory edit and failover policy read on Android'
-      r.write = 'Android description, memory and failover policy confirmed through Web'
+      r.read = 'Web description and memory edit read on Android'
+      r.write = 'Android description and memory confirmed through Web'
+      if (!hasRouting && hello.capabilities?.includes('bot-failover')) {
+        await relaunch()
+        await openBotDetails(bot.name)
+        tap(await scrollTo(nodes => find(nodes, 'Configure failover'), 'Configure failover'))
+        tap(await scrollTo(nodes => find(nodes, 'Add backup Bot'), 'Add backup Bot'))
+        await tapOn('the backup Bot', main.name)
+        tap(await scrollTo(nodes => find(nodes, 'Save'), 'Save the failover policy'))
+        await until(hostBot, entry => entry.failover?.bots?.[0] === main.id, 'the Android failover policy on Web')
+        await channel('update-bot', { id: bot.id, failover: null })
+        await relaunch()
+        await openBotDetails(bot.name)
+        await scrollTo(nodes => find(nodes, 'Disabled'), 'failover disabled after the Web edit')
+        shot('failover')
+        r.read += ', Web failover policy read on Android'
+        r.write += ', Android failover policy confirmed through Web'
+      }
     } finally {
       await channel('delete-bot', { id: bot.id })
       await channel('section-delete', { id: section.id })
