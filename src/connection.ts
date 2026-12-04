@@ -246,6 +246,7 @@ export interface TeamState {
     waiting?: Record<string, { bots?: string[]; rooms?: string[] }>
     turns?: Record<string, number>
     delegated?: Record<string, DelegatedWork>
+    replyWaits?: Record<string, 'waiting' | 'retrying'>
     // Per part, its background work task by task, whether a turn runs there or not.
     background?: Record<string, BackgroundTask[]>
   }
