@@ -1,6 +1,6 @@
 {
   "name": "godbot-app",
-  "version": "0.1.56",
+  "version": "0.1.57",
   "main": "index.ts",
   "dependencies": {
     "@lukeburns/clatterjs": "1.0.0",
