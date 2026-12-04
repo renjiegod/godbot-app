@@ -100,7 +100,7 @@ async function serveSlowDownload(bytes) {
       })
       offset = end
       if (offset === bytes.length) response.end()
-    }, 350)
+    }, badSha ? 100 : 350)
     response.once('finish', () => parentPort.postMessage({ type: 'finished' }))
     response.once('close', () => {
       clearInterval(timer)
@@ -241,7 +241,7 @@ async function main() {
   await waitForTransfer(screenAsleep, 'the screen to turn off')
   const writtenBeforeLock = transfer.written
   downloadWorker.postMessage('locked')
-  const writtenWhileLocked = await waitForTransfer(() => transfer.written >= Math.floor(bytes.length / 2) && transfer.written, 'more APK bytes with the screen off')
+  const writtenWhileLocked = await waitForTransfer(() => transfer.written >= Math.floor(bytes.length / 2) && transfer.written, 'more APK bytes with the screen off', 35_000)
   if (!screenAsleep()) throw new Error('The screen woke up while measuring background download progress.')
   if (transfer.requests.length !== 1) throw new Error('The original HTTP transfer did not stay connected through screen lock.')
   step('download advanced while locked', `${writtenBeforeLock} → ${writtenWhileLocked} bytes`)

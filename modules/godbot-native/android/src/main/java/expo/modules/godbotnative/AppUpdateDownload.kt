@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import androidx.core.os.bundleOf
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
@@ -88,6 +89,7 @@ internal class AppUpdateDownload(private val context: Context) {
     return id
   }
 
+  @Synchronized
   fun remove(id: Long) {
     manager.remove(id)
     if (id == preferences.getLong("id", -1)) preferences.edit().clear().apply()
@@ -96,13 +98,19 @@ internal class AppUpdateDownload(private val context: Context) {
   }
 
   /** Verify the exact bytes the installer will read, in the app's internal storage. */
+  @Synchronized
   fun prepare(id: Long, size: Long, sha256: String): Boolean {
     if (!installerCache.isDirectory && !installerCache.mkdirs()) throw IOException("Could not create the update cache.")
     val temp = File(installerCache, "$id.tmp")
     val digest = MessageDigest.getInstance("SHA-256")
     var bytesRead = 0L
+    val downloaded = try {
+      manager.openDownloadedFile(id)
+    } catch (_: FileNotFoundException) {
+      return false
+    }
     try {
-      ParcelFileDescriptor.AutoCloseInputStream(manager.openDownloadedFile(id)).use { input ->
+      ParcelFileDescriptor.AutoCloseInputStream(downloaded).use { input ->
         temp.outputStream().use { output ->
           val buffer = ByteArray(64 * 1024)
           while (true) {

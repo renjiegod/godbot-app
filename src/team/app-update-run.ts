@@ -1,6 +1,6 @@
 // Godbot: checking for, downloading and installing a new APK of this app.
 import Constants from 'expo-constants'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { GodbotNative, type NativeAppUpdateDownload } from '../../modules/godbot-native/index.ts'
 import { t } from '../ui/i18n.ts'
@@ -47,7 +47,10 @@ export function useAppUpdateDownload(focused: boolean) {
   const autoInstall = useRef<number | null>(null)
   const lastSample = useRef<{ id: number; bytesWritten: number; time: number } | null>(null)
   const isFocused = useRef(focused)
-  isFocused.current = focused
+  useLayoutEffect(() => {
+    isFocused.current = focused
+    return () => { isFocused.current = false }
+  }, [focused])
 
   const refresh = useCallback(() => {
     try {

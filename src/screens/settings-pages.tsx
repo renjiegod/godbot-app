@@ -875,11 +875,13 @@ export function About({ navigation }: any) {
   const [testNote, setTestNote] = useState<string | null>(null)
   const { result, checking, check } = useAppUpdate()
   const { download, inProgress, bytesPerSecond, verifying, error, clearError, start, install } = useAppUpdateDownload(useIsFocused())
-  const appUpdate = verifying ? { status: 'verifying' as const } : download ?? (checking ? { status: 'checking' as const } : result)
+  const checkState = checking ? { status: 'checking' as const } : result
+  const downloadState = inProgress ? download : (checking || result.status === 'error' ? undefined : download)
+  const appUpdate = verifying ? { status: 'verifying' as const } : downloadState ?? checkState
   const offered = result.status === 'newer' ? result.manifest : undefined
   const ready = download?.status === 'ready' ? download : undefined
   const downloadable = offered ?? download?.manifest
-  const notes = (download?.manifest ?? offered)?.notes?.trim()
+  const notes = (inProgress || verifying ? download?.manifest : downloadable)?.notes?.trim()
   useEffect(() => {
     void call('update-check').then(v => setVersions(v as typeof versions)).catch(() => {})
   }, [])
