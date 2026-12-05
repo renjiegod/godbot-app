@@ -194,6 +194,31 @@ export async function revokeRelayDevice(session: RelayAccountSession, deviceId: 
   await request(session.server, '/v1/account/devices/' + deviceId, { method: 'DELETE', token: session.token })
 }
 
+const deviceNameEncoder = new TextEncoder()
+const invalidDeviceName = 'Enter a device name up to 128 bytes without control characters.'
+
+export function relayDeviceName(value: string): string | null {
+  const name = value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+  return name && !/\p{Cc}/u.test(name) && deviceNameEncoder.encode(name).length <= 128 ? name : null
+}
+
+export async function renameRelayDevice(session: RelayAccountSession, deviceId: string, value: string): Promise<string> {
+  if (!uuid.test(deviceId)) throw new Error('The relay returned an invalid device list.')
+  const name = relayDeviceName(value)
+  if (name === null) throw new Error(invalidDeviceName)
+  try {
+    await request(session.server, '/v1/account/devices/' + deviceId, {
+      method: 'PATCH', token: session.token, body: { name },
+    })
+  } catch (failure) {
+    const code = (failure as { code?: string } | null)?.code
+    if (code === 'INVALID_REQUEST') throw new Error(invalidDeviceName)
+    if (code === 'NOT_FOUND') throw new Error('This relay does not support renaming devices yet.')
+    throw failure
+  }
+  return name
+}
+
 export function accountComputer(session: RelayAccountSession, device: RelayAccountDevice, kind: 'team-host' | 'computer-host'): SavedComputer | null {
   const link = device.links.find(item => item.kind === kind && item.role === 'host')
   if (!link || device.deviceId === session.deviceId) return null

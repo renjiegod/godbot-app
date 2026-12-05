@@ -4,7 +4,7 @@ import type { RelayAccountDevice } from '../../godbot/link/index.ts'
 import { clearAccount, loadAccount, saveAccount } from '../store.ts'
 import {
   accountError, accountStatus, cancelRelayGitHub, completeRelayGitHub, githubLoginError, listRelayDevices,
-  revokeRelayDevice, signInToRelay, startRelayGitHub,
+  renameRelayDevice, revokeRelayDevice, signInToRelay, startRelayGitHub,
   type PendingGitHubLogin, type RelayAccountSession, type RelayCredentials,
 } from './relay-account.ts'
 
@@ -45,7 +45,7 @@ export function useRelayAccount(enabled: boolean) {
   const [githubAuthorization, setGitHubAuthorization] = useState<{ url: string | null } | null>(null)
   const githubLogin = useRef<AbortController | null>(null)
   const activeSession = useRef<RelayAccountSession | null>(null)
-  const inFlight = useRef<Promise<void> | null>(null)
+  const inFlight = useRef<Promise<string | null> | null>(null)
   const buttonInFlight = useRef(false)
   const setCurrent = useCallback((current: RelayAccountSession | null) => {
     activeSession.current = current
@@ -71,24 +71,33 @@ export function useRelayAccount(enabled: boolean) {
     setCurrent(null)
   }, [setCurrent])
 
-  const operate = useCallback((task: () => Promise<void>, current: RelayAccountSession | null, visible = true) => {
+  const operate = useCallback((task: () => Promise<void>, current: RelayAccountSession | null, visible = true, reportError = true) => {
     if (visible ? buttonInFlight.current : inFlight.current !== null) return
     if (visible) { buttonInFlight.current = true; setBusy(true) }
     const previous = inFlight.current ?? Promise.resolve()
+    const report = (failure: unknown) => {
+      const message = accountError(failure, !!current)
+      if (reportError || accountStatus(failure) === 401) setError(message)
+      return message
+    }
     const operation = previous.then(async () => {
-      if ((current?.deviceId ?? null) !== (activeSession.current?.deviceId ?? null)) return
+      if ((current?.deviceId ?? null) !== (activeSession.current?.deviceId ?? null)) {
+        return 'Your relay account session ended. Sign in again.'
+      }
       try {
         await task()
         setError(null)
+        return null
       } catch (failure) {
         if (current && accountStatus(failure) === 401) await forget(current)
-        setError(accountError(failure, !!current))
+        return report(failure)
       }
-    }).catch(failure => setError(accountError(failure, !!current))).finally(() => {
+    }).catch(report).finally(() => {
       if (inFlight.current === operation) inFlight.current = null
       if (visible) { buttonInFlight.current = false; setBusy(false) }
     })
     inFlight.current = operation
+    return operation
   }, [forget])
 
   const refresh = useCallback((visible = true) => {
@@ -181,6 +190,18 @@ export function useRelayAccount(enabled: boolean) {
 
   const cancelGitHub = () => { githubLogin.current?.abort() }
 
+  const rename = async (id: string, value: string): Promise<string | null> => {
+    if (!session) return 'Your relay account session ended. Sign in again.'
+    const operation = operate(async () => {
+      const name = await renameRelayDevice(session, id, value)
+      setDevices(current => current?.map(device => device.deviceId === id ? { ...device, name } : device) ?? null)
+    }, session, true, false)
+    if (!operation) return 'Wait for the current account request to finish, then try again.'
+    const result = await operation
+    if (result === null) refresh(false)
+    return result
+  }
+
   const revoke = (id: string) => {
     if (!session) return
     void operate(async () => {
@@ -205,5 +226,5 @@ export function useRelayAccount(enabled: boolean) {
     }, session)
   }
 
-  return { session, devices, ready, busy, error, login, loginWithGitHub, githubAuthorization, reopenGitHub, cancelGitHub, refresh, revoke, signOut }
+  return { session, devices, ready, busy, error, login, loginWithGitHub, githubAuthorization, reopenGitHub, cancelGitHub, refresh, rename, revoke, signOut }
 }
