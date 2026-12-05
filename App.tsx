@@ -164,9 +164,10 @@ function Boot() {
       const target = accountComputer(account, device, 'team-host')
       return target ? [{ target, online: device.links.some(link => link.deviceId === target.hostDeviceId && link.online === true) }] : []
     }) : []
-    if (computer && teams.some(({ target }) => target.hostDeviceId === computer.hostDeviceId &&
-      target.relayAccount?.sessionId === computer.relayAccount?.sessionId && target.hostKey === computer.hostKey)) return
-    const selected = (teams.find(team => team.online) ?? teams[0])?.target ?? null
+    const current = computer && teams.find(({ target }) => target.hostDeviceId === computer.hostDeviceId &&
+      target.relayAccount?.sessionId === computer.relayAccount?.sessionId && target.hostKey === computer.hostKey)
+    if (current && current.target.name === computer.name) return
+    const selected = (current || teams.find(team => team.online) || teams[0])?.target ?? null
     if (!computer && !selected) return
     let live = true
     void selectAccountComputer(selected, account?.deviceId ?? computer?.relayAccount?.sessionId).then(loadComputer).then(next => {
@@ -237,7 +238,8 @@ function Boot() {
     onLogin={credentials => { openFirstAccountTeam.current = computer === null && !machines; relay.login(credentials) }}
     onLoginWithGitHub={server => { openFirstAccountTeam.current = computer === null && !machines; relay.loginWithGitHub(server) }}
     githubAuthorization={relay.githubAuthorization} onReopenGitHub={relay.reopenGitHub} onCancelGitHub={relay.cancelGitHub}
-    onRefresh={() => relay.refresh()} onSignOut={relay.signOut} onRevoke={relay.revoke} onOpen={openAccountDevice} /></ThemeProvider>
+    onRefresh={() => relay.refresh()} onSignOut={relay.signOut} onRename={relay.rename}
+    onRevoke={relay.revoke} onOpen={openAccountDevice} /></ThemeProvider>
   if (machines && !adding) return <ThemeProvider appearance={appearance}><RemoteComputers identity={identity} initial={initialMachine}
     accountDevices={accountTargets} accountName={account?.username}
     onAccount={() => { setInitialMachine(null); setAccountOpen(true) }} onSession={noteSession}

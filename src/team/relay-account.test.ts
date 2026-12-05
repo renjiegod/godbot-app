@@ -4,12 +4,39 @@ import {
   deviceIdFor, generateKeyPair, signRelayAccountLink, verifyRelayAccountLink,
   type RelayAccountLink,
 } from '../../godbot/link/index.ts'
-import { accountComputer, accountMachines, signInToRelay, verifiedDevices } from './relay-account.ts'
+import { accountComputer, accountMachines, relayDeviceName, renameRelayDevice, signInToRelay, verifiedDevices, type RelayAccountSession } from './relay-account.ts'
 
 const accountId = '5e16d87e-3c63-45fb-9630-c21573068b50'
 const phoneId = '22364e87-1715-4b5b-aac4-712ca1fd37cc'
 const hostId = '8e640c1b-638d-4f38-9c78-b5c96e7fe706'
 const bearer = 'a'.repeat(43)
+
+test('device rename validates the byte limit and sends the normalized name without changing the account identity', async t => {
+  const session = { server: 'wss://relay.example.test/v1/link', token: bearer } as RelayAccountSession
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    requests.push(url)
+    assert.equal(init.method, 'PATCH')
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer ' + bearer)
+    assert.deepEqual(JSON.parse(String(init.body)), { name: '客厅 🎛' })
+    return new Response(null, { status: 204 })
+  })
+  assert.equal(relayDeviceName('🙂'.repeat(32)), '🙂'.repeat(32))
+  for (const invalid of ['  ', 'a\nb', '🙂'.repeat(33)]) {
+    await assert.rejects(renameRelayDevice(session, hostId, invalid), /Enter a device name/)
+  }
+  assert.equal(await renameRelayDevice(session, hostId, ' 客厅 🎛　'), '客厅 🎛')
+  assert.deepEqual(requests, ['https://relay.example.test/v1/account/devices/' + hostId])
+})
+
+test('device rename distinguishes an older relay from a removed device', async t => {
+  const session = { server: 'wss://relay.example.test/v1/link', token: bearer } as RelayAccountSession
+  let code = 'NOT_FOUND'
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ code }, { status: 404 }))
+  await assert.rejects(renameRelayDevice(session, hostId, 'Studio'), /does not support renaming devices/)
+  code = 'DEVICE_NOT_FOUND'
+  await assert.rejects(renameRelayDevice(session, hostId, 'Studio'), { status: 404, code })
+})
 
 test('Android enrollment signs distinct team and machine identities and sends no password or private key', async t => {
   const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = []

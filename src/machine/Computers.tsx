@@ -51,7 +51,11 @@ export function RemoteComputers({
     insets = useSafeAreaInsets(),
     dimensions = useWindowDimensions()
   const [paired, setPaired] = useState<SavedMachine[]>([]),
-    [target, setTarget] = useState<SavedMachine | null>(initial ?? null)
+    [selected, setTarget] = useState<SavedMachine | null>(initial ?? null)
+  const target = selected?.relayAccount
+    ? accountDevices.find(device => device.hostDeviceId === selected.hostDeviceId &&
+      device.relayAccount?.sessionId === selected.relayAccount?.sessionId) ?? selected
+    : selected
   const items = useMemo(() => [
     ...accountDevices, ...paired.filter(device => !accountDevices.some(account => account.hostDeviceId === device.hostDeviceId)),
   ], [accountDevices, paired])

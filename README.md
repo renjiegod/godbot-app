@@ -26,7 +26,7 @@
 1. Download `godbot-<version>.apk` from the [latest release](https://github.com/renjiegod/godbot-app/releases/latest). Open it and allow installs from that source if Android asks.
 2. Sign in to your relay account on the computer and on Android. On Android, choose **Sign in to relay account** on the welcome screen or **Settings → Connections → Relay account**.
 3. If your relay enables GitHub sign-in, select **Sign in with GitHub**, authorize in your browser, and return to the app. Use the same GitHub account on the computer.
-4. The account lists your devices. Open a workbench to use its Bots and work board. Select **Revoke** under **Relay account** to remove another device from the account.
+4. The account lists your devices. Open a workbench to use its Bots and work board. In **Relay account**, select **Rename device** to update a device name across the account or **Revoke** to remove another device.
 
 For a relay without account support, open **Godbot → Settings → Phone** on the computer. Enter its WebSocket address and show the pairing QR code. In Android, scan it with **Use the camera**, or paste the pairing link. If the app asks for a Godbot upgrade, update Godbot on that computer and reconnect.
 

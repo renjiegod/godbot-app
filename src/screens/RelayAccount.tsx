@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { relaySupportsGitHub, type RelayCredentials } from '../team/relay-account.ts'
+import { relayDeviceName, relaySupportsGitHub, type RelayCredentials } from '../team/relay-account.ts'
 import { t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 import { BackRow, Row, Section } from './manage.tsx'
@@ -27,6 +27,7 @@ interface AccountProps {
   onCancelGitHub: () => void
   onRefresh: () => void
   onSignOut: () => void
+  onRename: (id: string, name: string) => Promise<string | null>
   onRevoke: (id: string) => void
   onOpen: (device: AccountDeviceRow) => void
 }
@@ -108,10 +109,56 @@ function Login({ defaultServer, busy, onLogin, githubAuthorization, onLoginWithG
 
 const kindLabel = { workbench: 'Workbench', machine: 'Terminal & desktop', controller: 'Controller' } as const
 
+function RenameDevice({ device, busy, onRename, onClose }: {
+  device: AccountDeviceRow
+  busy: boolean
+  onRename: AccountProps['onRename']
+  onClose: () => void
+}) {
+  const { p } = useTheme()
+  const insets = useSafeAreaInsets()
+  const [draft, setDraft] = useState(device.name)
+  const [error, setError] = useState<string | null>(null)
+  const name = relayDeviceName(draft)
+  const ready = !busy && name !== null && name !== device.name
+  const save = async () => {
+    if (!ready) return
+    const failure = await onRename(device.id, name)
+    if (failure) setError(failure)
+    else onClose()
+  }
+  const cancel = () => { if (!busy) onClose() }
+  const feedback = error ?? (name === null ? 'Enter a device name up to 128 bytes without control characters.' : null)
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={cancel}>
+      <KeyboardAvoidingView behavior="height" style={[styles.modal, { paddingBottom: insets.bottom + 14 }]}>
+        <View accessibilityViewIsModal style={[styles.renamePanel, { backgroundColor: p.card }]}>
+          <Text accessibilityRole="header" style={[typeScale.headerTitle, { color: p.ink }]}>{t('Rename device')}</Text>
+          <TextInput accessibilityLabel={t('Device name')} value={draft} autoFocus autoCorrect={false}
+            editable={!busy} returnKeyType="done" onSubmitEditing={() => void save()}
+            onChangeText={next => { setDraft(next); setError(null) }}
+            style={[typeScale.settingsRow, styles.input, { color: p.ink, backgroundColor: p.hover }]} />
+          {feedback && <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger }]}>{t(feedback)}</Text>}
+          <View style={styles.renameActions}>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={styles.deviceAction}>
+              <Text style={[typeScale.settingsRow, { color: p.ink2 }]}>{t('Cancel')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={!ready} onPress={() => void save()}
+              style={[styles.action, styles.saveName, { backgroundColor: p.accent, opacity: ready ? 1 : 0.45 }]}>
+              <Text style={[typeScale.settingsRow, { color: p.accentInk }]}>{t('Save')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  )
+}
+
 export function RelayAccount(props: AccountProps) {
   const { p } = useTheme()
   const insets = useSafeAreaInsets()
   const { account, devices, busy, error, onClose, onRefresh, onSignOut, onRevoke, onOpen } = props
+  const [renaming, setRenaming] = useState<AccountDeviceRow | null>(null)
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true })
     return () => back.remove()
@@ -142,11 +189,15 @@ export function RelayAccount(props: AccountProps) {
               const open = device.kind !== 'controller'
               const status = t(own ? 'This device' : device.online ? 'Online' : 'Offline')
               return <Row key={device.id} label={device.name} hint={t(kindLabel[device.kind]) + ' · ' + status}
-                end={<View style={{ flexDirection: 'row', gap: 12 }}>
+                end={<View style={styles.deviceActions}>
                   {open && <Pressable accessibilityRole="button" accessibilityLabel={t('Open {name}', { name: device.name })}
                     disabled={busy} onPress={() => onOpen(device)} style={styles.deviceAction}>
                     <Text style={[typeScale.small, { color: p.accent }]}>{t('Open')}</Text>
                   </Pressable>}
+                  <Pressable accessibilityRole="button" accessibilityLabel={t('Rename {name}', { name: device.name })}
+                    disabled={busy} onPress={() => setRenaming(device)} style={styles.deviceAction}>
+                    <Text style={[typeScale.small, { color: p.accent }]}>{t('Rename device')}</Text>
+                  </Pressable>
                   {!own && <Pressable accessibilityRole="button" accessibilityLabel={t('Revoke access for {name}', { name: device.name })}
                     disabled={busy} onPress={() => revoke(device)} style={styles.deviceAction}>
                     <Text style={[typeScale.small, { color: p.danger }]}>{t('Revoke')}</Text>
@@ -160,6 +211,7 @@ export function RelayAccount(props: AccountProps) {
         {(busy || (account && devices === null && !error)) && <ActivityIndicator color={p.accent} style={{ marginTop: 18 }} />}
         {error && <Text accessibilityRole="alert" style={[typeScale.settingsRow, styles.error, { color: p.danger }]}>{t(error)}</Text>}
       </ScrollView>
+      {account && renaming && <RenameDevice device={renaming} busy={busy} onRename={props.onRename} onClose={() => setRenaming(null)} />}
     </KeyboardAvoidingView>
   )
 }
@@ -169,6 +221,11 @@ const styles = StyleSheet.create({
   input: { minHeight: 48, borderRadius: radius.input, paddingHorizontal: 12, paddingVertical: 8 },
   action: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.input },
   githubStatus: { gap: 10 },
+  deviceActions: { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, justifyContent: 'flex-end', columnGap: 12 },
   deviceAction: { minHeight: 44, justifyContent: 'center' },
+  modal: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.25)' },
+  renamePanel: { marginHorizontal: 14, padding: 18, borderRadius: 16, gap: 10 },
+  renameActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 18 },
+  saveName: { minWidth: 80, paddingHorizontal: 14 },
   error: { marginHorizontal: 20, marginTop: 15 },
 })

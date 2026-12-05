@@ -55,6 +55,8 @@ const photoFetching = new Set<string>()
 // /api/bot endpoint. The link itself belongs to linkManager, so it outlives these screens when
 // "Keep connected in background" is on.
 export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
+  const { server, hostDeviceId, hostKey } = computer
+  const { sessionId, kind } = computer.relayAccount ?? {}
   const [team, setTeam] = useState<TeamState | null>(null)
   const [online, setOnline] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
@@ -266,7 +268,8 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
       release()
       clientRef.current = undefined
     }
-  }, [computer, identity, apply, stateRequest])
+    // The directory can rename a workbench without changing its encrypted link.
+  }, [server, hostDeviceId, hostKey, sessionId, kind, identity, apply, stateRequest])
 
   const refresh = useCallback(() => pollRef.current(), [])
   const error = linkError ?? pollError
