@@ -771,8 +771,11 @@ export function Updates({ navigation }: any) {
   }
   const waiting = update !== null ? waitingText(update) : null
   return (
-    <Screen><Back title={t('Updates & diagnostics')} onBack={() => navigation.goBack()} />
+    <Screen><Back title={t('Computer updates & diagnostics')} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        <Section label={t('Phone app')}>
+          <Row label={t('Android app updates')} onPress={() => navigation.navigate('About')} />
+        </Section>
         <Section label={t('Godbot')}>
           <Row label={update?.current ? `Godbot ${update.current}` : t('Godbot')} hint={pluginUpdateText(update)} />
           {waiting !== null ? <Row label={waiting} /> : null}

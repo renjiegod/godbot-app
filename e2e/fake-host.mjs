@@ -6,16 +6,18 @@
 // linked phone gets it at once, the others when they catch up (`notices`); it prints
 // `NOTICE <seq>`.
 //
-//   node e2e/fake-host.mjs ws://127.0.0.1:<relay port>/v1/link [--incompatible]
+//   node e2e/fake-host.mjs ws://127.0.0.1:<relay port>/v1/link [--incompatible] [--hold-reply]
 //
 // --incompatible answers `hello` with `api: null`, as a Godbot too old for the app does.
+// --hold-reply keeps a turn running until a line `FINISH` arrives on stdin.
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { DeviceRegistry, HostLink, deviceIdFor, generateKeyPair, pairingUri, randomToken, isPushKey } from '../godbot/link/index.ts'
 
 const server = process.argv[2]
-if (!server) { console.error('Usage: node e2e/fake-host.mjs <relay ws url> [--incompatible]'); process.exit(2) }
+if (!server) { console.error('Usage: node e2e/fake-host.mjs <relay ws url> [--incompatible] [--hold-reply]'); process.exit(2) }
 const incompatible = process.argv.includes('--incompatible')
+const holdReply = process.argv.includes('--hold-reply')
 
 const keys = generateKeyPair()
 const identity = { deviceId: deviceIdFor(keys.publicKey), ...keys }
@@ -25,11 +27,25 @@ const boot = randomUUID()
 let revision = 1
 const items = [{ kind: 'reply', text: 'Hello from the e2e computer.', time: Date.now() - 60_000, seq: 1 }]
 const bot = { id: 'b-lead', name: 'GodBot', role: 'Team Lead', main: true, color: 'cyan', avatar: { shape: 'godbot' }, sessionId: 's-lead', createdAt: Date.now() - 86_400_000, lastAt: Date.now() }
-const team = () => ({ revision, bots: [{ ...bot, preview: items.at(-1)?.text ?? '' }], rooms: [], mainBotId: bot.id, mainBotIds: [bot.id], models: [], prefs: {} })
+let activeTurn
+const team = () => ({
+  revision, bots: [{ ...bot, preview: items.at(-1)?.text ?? '' }], rooms: [], mainBotId: bot.id, mainBotIds: [bot.id], models: [], prefs: {},
+  ...(holdReply ? {
+    partsRunning: activeTurn ? { [bot.sessionId]: true } : {},
+    work: activeTurn ? { bots: { [bot.id]: { since: activeTurn.since } }, turns: { [bot.sessionId]: activeTurn.since } } : {},
+  } : {}),
+})
 
 let link
 let noticeSeq = 0
 const notices = []
+function reply(text) {
+  items.push({ kind: 'reply', text: `Got it: ${text}`, time: Date.now(), seq: items.length + 1 })
+  revision += 1
+  link?.emit('revision', { revision })
+  link?.emit('message', { sessionId: bot.sessionId, botId: bot.id })
+}
+
 const answer = (endpoint, body) => {
   switch (endpoint) {
     case 'hello': {
@@ -49,12 +65,12 @@ const answer = (endpoint, body) => {
       items.push({ kind: 'user', text, time: Date.now(), seq: items.length + 1 })
       revision += 1
       console.log(`SENT ${text}`)
-      setTimeout(() => {
-        items.push({ kind: 'reply', text: `Got it: ${text}`, time: Date.now(), seq: items.length + 1 })
-        revision += 1
+      if (holdReply) {
+        activeTurn = { text, since: Date.now() }
         link?.emit('revision', { revision })
-        link?.emit('message', { sessionId: bot.sessionId, botId: bot.id })
-      }, 500)
+      } else {
+        setTimeout(() => reply(text), 500)
+      }
       return true
     }
     default: throw Object.assign(new Error(`Not in the e2e computer: ${endpoint}`), { code: 'bot/not-found' })
@@ -97,6 +113,12 @@ process.stdin.on('data', chunk => {
   for (let end = input.indexOf('\n'); end >= 0; end = input.indexOf('\n')) {
     const line = input.slice(0, end).trim()
     input = input.slice(end + 1)
+    if (line === 'FINISH' && activeTurn !== undefined) {
+      const { text } = activeTurn
+      activeTurn = undefined
+      reply(text)
+      continue
+    }
     if (!line.startsWith('NOTICE ')) continue
     noticeSeq += 1
     const notice = { kind: 'approval', name: bot.name, title: '', text: line.slice('NOTICE '.length), botId: bot.id, sessionId: bot.sessionId, seq: noticeSeq, time: Date.now() }

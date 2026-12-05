@@ -126,7 +126,11 @@ export function useAppUpdateDownload(focused: boolean) {
         setError(t('The download does not match the update information. Try again.'))
         return
       }
-      if (canPresent()) native.openAppUpdateInstaller(ready.id)
+      if (!canPresent()) return
+      const opened = await native.openAppUpdateInstaller(ready.id)
+      if (!opened && canPresent()) {
+        setError(t('Could not open the update installer. Try again.'))
+      }
     } catch {
       setError(t('Could not open the update installer. Try again.'))
     } finally {

@@ -2,14 +2,18 @@ package expo.modules.godbotnative
 
 import android.app.Activity
 import android.app.DownloadManager
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import androidx.core.content.FileProvider
 import androidx.core.os.bundleOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -132,7 +136,12 @@ internal class AppUpdateDownload(private val context: Context) {
   }
 
   fun openInstaller(activity: Activity, id: Long): Boolean {
-    if (!activity.hasWindowFocus()) return false
+    // A system popup can take the window focus while Godbot is still in the foreground.
+    val lifecycle = (activity as? LifecycleOwner)?.lifecycle
+    if (lifecycle?.currentState != Lifecycle.State.RESUMED ||
+      context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true ||
+      context.getSystemService(PowerManager::class.java)?.isInteractive != true
+    ) return false
     val file = stagedApk(id)
     if (!file.isFile) throw IOException("The verified update is missing.")
     val uri = FileProvider.getUriForFile(context, context.packageName + ".godbot.files", file)

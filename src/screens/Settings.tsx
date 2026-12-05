@@ -147,7 +147,7 @@ export function Settings({ navigation }: { navigation?: any }) {
         <Row label={t('Local agent usage')} onPress={() => navigation?.navigate('LocalAgentUsage')} />
         <Row label={t('Secrets')} onPress={() => navigation?.navigate('Secrets')} />
         <Row label={t('Location')} onPress={() => navigation?.navigate('Location')} />
-        <Row label={t('Updates & diagnostics')} onPress={() => navigation?.navigate('Updates')} />
+        <Row label={t('Computer updates & diagnostics')} onPress={() => navigation?.navigate('Updates')} />
         <Row label={t('About Godbot')} onPress={() => navigation?.navigate('About')} />
       </Section>
     </ScrollView>

@@ -37,8 +37,8 @@ export interface GodbotNativeModule {
   canInstallPackages(): boolean
   /** Opens the system page where the person allows installs from this app. */
   openInstallPermission(): void
-  /** Opens the system installer from a focused activity using the verified APK. */
-  openAppUpdateInstaller(id: number): boolean
+  /** Opens the system installer from a resumed activity using the verified APK. */
+  openAppUpdateInstaller(id: number): Promise<boolean>
 }
 
 // Null in demo builds run outside Android and in tests; callers treat it as "not available".

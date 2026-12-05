@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.lang.ref.WeakReference
@@ -135,9 +136,9 @@ class GodbotNativeModule : Module() {
       context.startActivity(intent)
     }
 
-    Function("openAppUpdateInstaller") { id: Long ->
+    AsyncFunction("openAppUpdateInstaller") { id: Long ->
       appContext.currentActivity?.let { appUpdate.openInstaller(it, id) } ?: false
-    }
+    }.runOnQueue(Queues.MAIN)
   }
 
   // Starts a system page; false when this phone has no such page or does not let us open it.

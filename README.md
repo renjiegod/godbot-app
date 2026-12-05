@@ -50,7 +50,7 @@ The phone and computer each dial Godbot Server over an outbound WebSocket. The [
 
 Enable **Settings → Keep connected in background** to use Android’s foreground service and reconnect after link drops. If Android stops it, check the **Battery optimization** and **Auto-start and lock** shortcuts in Settings. QR-paired deployments with Firebase configured on both ends can also deliver encrypted push notifications.
 
-**Settings → About Godbot → Check for app updates** reads `/app/latest.json` from your active computer’s relay. The app checks the APK size and SHA-256 before opening the Android installer. For a GitHub download, verify the APK with its accompanying `.apk.sha256` using `sha256sum -c`. Android upgrades in place when both APKs use the same signing key. Switching from a differently signed test build requires uninstalling it first, which clears local settings and pairings.
+**Settings → About Godbot → Check for app updates** reads `/app/latest.json` from your active computer’s relay. You can also open this page from **Computer updates & diagnostics → Android app updates**. The app checks the APK size and SHA-256 before opening the Android installer. For a GitHub download, verify the APK with its accompanying `.apk.sha256` using `sha256sum -c`. Android upgrades in place when both APKs use the same signing key. Switching from a differently signed test build requires uninstalling it first, which clears local settings and pairings.
 
 ## Build from source
 

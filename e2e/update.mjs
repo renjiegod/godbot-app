@@ -3,10 +3,13 @@
 // remains installable after the Godbot process restarts.
 //
 //   GODBOT_E2E_RELAY_BIN   the godbot-relay binary (required)
-//   GODBOT_E2E_APK         the APK installed first and offered as the update (default: release)
+//   GODBOT_E2E_APK         the APK offered as the update (default: local release build)
+//   GODBOT_E2E_UPDATE_BASELINE_APK  the older, same-signed APK to install first (default: GODBOT_E2E_APK)
+//   GODBOT_E2E_UPDATE_ACTIVE_BOT=1  install in the foreground during an ongoing Bot turn
+//   GODBOT_E2E_UPDATE_UNFOCUSED=1   finish the active-Bot download with the notification shade open
 //   GODBOT_E2E_UPDATE_BAD_SHA=1   test checksum rejection instead of the lock/resume flow
 //   ANDROID_SERIAL         the emulator, when several devices are attached
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -15,15 +18,23 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
-import { adb, find, install, launch, openUrl, PACKAGE, saveUi, screenshot, scrollTo, shell, sleep, tap, waitFor } from './adb.mjs'
+import { buildTools, readBadging } from '../scripts/release-apk.mjs'
+import { adb, find, focusedWindow, install, launch, openUrl, PACKAGE, saveUi, screenshot, scrollTo, shell, sleep, tap, typeText, waitFor } from './adb.mjs'
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)))
 const relayBin = process.env.GODBOT_E2E_RELAY_BIN
 const apk = process.env.GODBOT_E2E_APK ?? join(APP, 'android/app/build/outputs/apk/release/app-release.apk')
+const baselineApk = process.env.GODBOT_E2E_UPDATE_BASELINE_APK
+const activeBot = process.env.GODBOT_E2E_UPDATE_ACTIVE_BOT === '1'
+const unfocused = process.env.GODBOT_E2E_UPDATE_UNFOCUSED === '1'
 const badSha = process.env.GODBOT_E2E_UPDATE_BAD_SHA === '1'
 const etag = '"update-e2e-apk"'
 if (isMainThread && (!relayBin || !existsSync(apk))) {
   console.error('Set GODBOT_E2E_RELAY_BIN to a godbot-relay binary, and build the release APK first.')
+  process.exit(2)
+}
+if (unfocused && (!activeBot || badSha)) {
+  console.error('GODBOT_E2E_UPDATE_UNFOCUSED requires GODBOT_E2E_UPDATE_ACTIVE_BOT=1 and a valid APK checksum.')
   process.exit(2)
 }
 const steps = []
@@ -35,16 +46,16 @@ let screenSuspended = false
 const transfer = { written: 0, requests: [], droppedAt: 0, finished: false }
 
 // Starts a process and resolves with the first stdout match of `pattern`.
-function startUntil(command, args, env, pattern, what) {
+function startUntil(command, args, env, pattern, what, input = false) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
     children.push(child)
     let output = ''
     const timer = setTimeout(() => reject(new Error(`${what} did not start:\n${output.slice(-2000)}`)), 20_000)
     const collect = chunk => {
       output += chunk
       const match = pattern.exec(output)
-      if (match) { clearTimeout(timer); resolve(match[1]) }
+      if (match) { clearTimeout(timer); resolve({ value: match[1], child }) }
     }
     child.stdout.setEncoding('utf8').on('data', collect)
     child.stderr.setEncoding('utf8').on('data', collect)
@@ -57,12 +68,24 @@ function installedVersionCode() {
   return Number(/versionCode=(\d+)/.exec(out)?.[1] ?? 0)
 }
 
+function offeredVersion(current) {
+  if (baselineApk === undefined) return { versionName: '9.9.9', versionCode: current + 100 }
+  const { aapt2 } = buildTools()
+  const { name, versionName, versionCode } = readBadging(execFileSync(aapt2, ['dump', 'badging', apk], { encoding: 'utf8' }))
+  if (name !== PACKAGE || !versionName || !Number.isSafeInteger(versionCode) || versionCode <= current) {
+    throw new Error(`The offered APK must be a newer Godbot version than the installed versionCode ${current}: ${name} ${versionName} (${versionCode})`)
+  }
+  return { versionName, versionCode }
+}
+
 async function serveSlowDownload(bytes) {
   const chunkSize = Math.ceil(bytes.length / 150)
-  let limit = badSha ? bytes.length : Math.floor(bytes.length / 3)
+  const uninterrupted = badSha || activeBot
+  let limit = uninterrupted && !unfocused ? bytes.length : Math.floor(bytes.length / 3)
   let activeResponse
   parentPort.on('message', command => {
     if (command === 'locked') limit = Math.floor(bytes.length / 2)
+    if (command === 'unfocused') limit = bytes.length
     if (command === 'drop' && activeResponse !== undefined) {
       limit = bytes.length
       activeResponse.destroy()
@@ -100,7 +123,7 @@ async function serveSlowDownload(bytes) {
       })
       offset = end
       if (offset === bytes.length) response.end()
-    }, badSha ? 100 : 350)
+    }, uninterrupted ? 100 : 350)
     response.once('finish', () => parentPort.postMessage({ type: 'finished' }))
     response.once('close', () => {
       clearInterval(timer)
@@ -142,9 +165,72 @@ function downloadProgress(nodes) {
   if (percent > 0 && percent < 100 && Number.parseFloat(speed ?? '') > 0) return { percent, speed }
 }
 
+const installerConfirm = nodes => find(nodes.filter(node => node.pkg !== PACKAGE), /^(update|install|更新|安装)$/i)
+const resumedActivity = () => shell('dumpsys activity activities').match(/topResumedActivity=[^\n]*/)?.[0]?.trim() ?? ''
+
+async function verifyInstallerWithoutWindowFocus(bytes) {
+  await waitForTransfer(() => transfer.written > 0, 'the download to begin before opening the notification shade')
+  shell('cmd statusbar expand-notifications')
+  try {
+    const focus = await waitForTransfer(() => {
+      const window = focusedWindow()
+      return /NotificationShade|com\.android\.systemui/i.test(window) && resumedActivity().includes(PACKAGE) && window
+    }, 'the notification shade to take focus while Godbot stays resumed', 10_000)
+    step('Godbot remains resumed while the notification shade has focus', focus)
+    screenshot('update-1-window-unfocused')
+    downloadWorker.postMessage('unfocused')
+    await waitForTransfer(() => transfer.finished && transfer.written === bytes.length, 'the unfocused APK download to finish', 45_000)
+    const installer = await waitForTransfer(() => {
+      const activity = resumedActivity()
+      return /(?:packageinstaller|permissioncontroller)/i.test(activity) && activity
+    }, 'the system installer to appear with the notification shade open', 20_000)
+    step('system installer presented without waiting for window focus', installer)
+  } finally {
+    shell('cmd statusbar collapse')
+  }
+}
+
+async function verifyBackgroundDownload(bytes, openDrawer, notice) {
+  const first = await waitFor(nodes => downloadProgress(nodes), 'progress and speed during the download')
+  screenshot('update-download-progress')
+  step('live download progress and speed', `${first.percent}% at ${first.speed}`)
+
+  shell('input keyevent KEYCODE_SLEEP')
+  screenSuspended = true
+  await waitForTransfer(screenAsleep, 'the screen to turn off')
+  const writtenBeforeLock = transfer.written
+  downloadWorker.postMessage('locked')
+  const writtenWhileLocked = await waitForTransfer(() => transfer.written >= Math.floor(bytes.length / 2) && transfer.written, 'more APK bytes with the screen off', 35_000)
+  if (!screenAsleep()) throw new Error('The screen woke up while measuring background download progress.')
+  if (transfer.requests.length !== 1) throw new Error('The original HTTP transfer did not stay connected through screen lock.')
+  step('download advanced while locked', `${writtenBeforeLock} → ${writtenWhileLocked} bytes`)
+
+  downloadWorker.postMessage('drop')
+  await waitForTransfer(() => transfer.droppedAt, 'the fixture to drop its socket')
+  const resumed = await waitForTransfer(() => transfer.requests[1], 'Android to retry the interrupted transfer', 120_000)
+  if (resumed.start <= writtenBeforeLock || resumed.validator !== etag) {
+    throw new Error(`The retry did not resume the partially received APK: ${JSON.stringify(resumed)}`)
+  }
+  await waitForTransfer(() => transfer.finished && transfer.written === bytes.length, 'the resumed APK to finish', 60_000)
+  if (!screenAsleep()) throw new Error('The screen woke up before the resumed download completed.')
+  step('interrupted download resumed while locked', `${resumed.range} → ${transfer.written} bytes`)
+
+  // Relaunch from a cold Godbot process to exercise the persisted completed download.
+  shell(`am force-stop ${PACKAGE}`)
+  wakeScreen()
+  launch()
+  await openDrawer()
+  tap(await waitFor(notice, 'the update notice after restarting Godbot'))
+  const installReady = nodes => find(nodes, 'Install the downloaded update', '安装已下载的更新')
+  const action = await waitFor(nodes => installReady(nodes) ?? installerConfirm(nodes), 'the downloaded update to survive the restart', { timeout: 60_000 })
+  if (action.pkg === PACKAGE) tap(action)
+  if (transfer.requests.length !== 2) throw new Error('Reopening the completed download fetched the APK again.')
+  step('completed download restored after restarting Godbot')
+}
+
 async function main() {
   adb(['wait-for-device'])
-  install(apk)
+  install(baselineApk ?? apk)
   shell(`am force-stop ${PACKAGE}`)
   shell(`pm clear ${PACKAGE}`)
   shell(`pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS`)
@@ -169,30 +255,50 @@ async function main() {
   })
   reverse(downloadPort)
   const manifest = {
-    versionName: '9.9.9', versionCode: current + 100, url: `http://127.0.0.1:${downloadPort}/update.apk`,
+    ...offeredVersion(current), url: `http://127.0.0.1:${downloadPort}/update.apk`,
     sha256: badSha ? '0'.repeat(64) : createHash('sha256').update(bytes).digest('hex'), size: bytes.length,
     notes: 'Improved connection recovery.\nFixed scrolling in long chats.',
   }
   const feed = join(dir, 'latest.json')
   const publish = versionCode => writeFileSync(feed, JSON.stringify({ ...manifest, versionCode }))
   publish(current)
-  const relay = await startUntil(relayBin, [], { GODBOT_RELAY_HOST: '127.0.0.1', GODBOT_RELAY_PORT: '0', GODBOT_RELAY_APP_DIR: dir },
+  const { value: relay } = await startUntil(relayBin, [], { GODBOT_RELAY_HOST: '127.0.0.1', GODBOT_RELAY_PORT: '0', GODBOT_RELAY_APP_DIR: dir },
     /godbot-relay listening on (ws:\/\/\S+\/v1\/link)/, 'godbot-relay')
   const port = /:(\d+)\//.exec(relay)[1]
   reverse(port)
   step('relay ready', relay)
 
   // Pair with the stand-in computer, so the app knows which relay to ask.
-  const pairing = await startUntil(process.execPath, [join(APP, 'e2e', 'fake-host.mjs'), relay], {}, /PAIRING (\S+)/, 'the stand-in computer')
+  const hostArgs = [join(APP, 'e2e', 'fake-host.mjs'), relay, ...(activeBot ? ['--hold-reply'] : [])]
+  const { value: pairing, child: host } = await startUntil(process.execPath, hostArgs, {}, /PAIRING (\S+)/, 'the stand-in computer', activeBot)
   openUrl(pairing)
   tap(await waitFor(nodes => find(nodes, 'Pair', '配对'), 'the pairing confirmation', { timeout: 45_000 }))
   await waitFor(nodes => nodes.find(node => node.cls.endsWith('EditText')), 'the team to load', { timeout: 90_000 })
   step('paired')
 
+  const message = 'Hold the turn during update'
+  const stop = nodes => find(nodes, 'Stop', '停止')
+  if (activeBot) {
+    tap(await waitFor(nodes => nodes.find(node => node.cls.endsWith('EditText')), 'the chat composer'))
+    await sleep(500)
+    typeText(message)
+    tap(await waitFor(nodes => find(nodes, 'Send', '发送'), 'the Send button'))
+    await waitFor(stop, 'the Bot to start the turn', { timeout: 30_000 })
+    screenshot('update-0-bot-running')
+    step('Bot turn is running before the update')
+  }
+
   const openDrawer = async () => tap(await waitFor(nodes => find(nodes, 'Open team list', '打开团队列表'), 'the team list button'))
-  const notice = nodes => find(nodes.filter(node => node.clickable), /9\.9\.9.*(?:is available|可用)/)
+  const notice = nodes => nodes.find(node => node.clickable && [node.text, node.desc].some(label => label.includes(manifest.versionName) && /is available|可用/.test(label)))
   await openDrawer()
   tap(await waitFor(nodes => find(nodes, 'Settings', '设置'), 'the Settings button'))
+  if (activeBot) {
+    const keepAlive = nodes => nodes.find(node => node.cls.endsWith('Switch') && /Keep connected in background|后台保持连接/.test(node.desc))
+    const toggle = await waitFor(keepAlive, 'the background connection switch')
+    if (!toggle.checked) tap(toggle)
+    await waitForTransfer(() => /KeepAliveService/.test(shell(`dumpsys activity services ${PACKAGE}`)), 'the Android foreground service')
+    step('background connection service is running')
+  }
   tap(await scrollTo(nodes => find(nodes, 'About Godbot', '关于 Godbot'), 'About Godbot'))
   await waitFor(nodes => find(nodes, 'Up to date', '已是最新'), 'the app to automatically check after pairing')
   tap(await waitFor(nodes => find(nodes, 'Back', '返回'), 'back to Settings'))
@@ -232,49 +338,15 @@ async function main() {
     console.log(JSON.stringify({ ok: true, steps }, null, 2))
     return
   }
-  const first = await waitFor(nodes => downloadProgress(nodes), 'progress and speed during the download')
-  screenshot('update-download-progress')
-  step('live download progress and speed', `${first.percent}% at ${first.speed}`)
-
-  shell('input keyevent KEYCODE_SLEEP')
-  screenSuspended = true
-  await waitForTransfer(screenAsleep, 'the screen to turn off')
-  const writtenBeforeLock = transfer.written
-  downloadWorker.postMessage('locked')
-  const writtenWhileLocked = await waitForTransfer(() => transfer.written >= Math.floor(bytes.length / 2) && transfer.written, 'more APK bytes with the screen off', 35_000)
-  if (!screenAsleep()) throw new Error('The screen woke up while measuring background download progress.')
-  if (transfer.requests.length !== 1) throw new Error('The original HTTP transfer did not stay connected through screen lock.')
-  step('download advanced while locked', `${writtenBeforeLock} → ${writtenWhileLocked} bytes`)
-
-  downloadWorker.postMessage('drop')
-  await waitForTransfer(() => transfer.droppedAt, 'the fixture to drop its socket')
-  const resumed = await waitForTransfer(() => transfer.requests[1], 'Android to retry the interrupted transfer', 120_000)
-  if (resumed.start <= writtenBeforeLock || resumed.validator !== etag) {
-    throw new Error(`The retry did not resume the partially received APK: ${JSON.stringify(resumed)}`)
-  }
-  await waitForTransfer(() => transfer.finished && transfer.written === bytes.length, 'the resumed APK to finish', 60_000)
-  if (!screenAsleep()) throw new Error('The screen woke up before the resumed download completed.')
-  step('interrupted download resumed while locked', `${resumed.range} → ${transfer.written} bytes`)
-
-  // Relaunch from a cold Godbot process to exercise the persisted completed download.
-  shell(`am force-stop ${PACKAGE}`)
-  wakeScreen()
-  launch()
-  await openDrawer()
-  tap(await waitFor(notice, 'the update notice after restarting Godbot'))
-  const installReady = nodes => find(nodes, 'Install the downloaded update', '安装已下载的更新')
-  const installerConfirm = nodes => find(nodes.filter(node => node.pkg !== PACKAGE), /^(update|install|更新|安装)$/i)
-  const action = await waitFor(nodes => installReady(nodes) ?? installerConfirm(nodes), 'the downloaded update to survive the restart', { timeout: 60_000 })
-  if (action.pkg === PACKAGE) tap(action)
-  if (transfer.requests.length !== 2) throw new Error('Reopening the completed download fetched the APK again.')
-  step('completed download restored after restarting Godbot')
+  if (unfocused) await verifyInstallerWithoutWindowFocus(bytes)
+  else if (!activeBot) await verifyBackgroundDownload(bytes, openDrawer, notice)
 
   // The installer's buttons are in its own case ("UPDATE" on stock Android).
   const confirm = await waitFor(installerConfirm, 'the system installer', { timeout: 60_000 })
-  const installer = shell('dumpsys activity activities').match(/topResumedActivity=[^\n]*/)?.[0] ?? ''
+  const installer = resumedActivity()
   screenshot('update-2-installer')
   saveUi('update-2-installer')
-  step('installer opened', installer.trim())
+  step('installer opened', installer)
   const updatedAt = () => /lastUpdateTime=([^\n]+)/.exec(shell(`dumpsys package ${PACKAGE}`))?.[1]?.trim()
   const before = updatedAt()
   tap(confirm)
@@ -285,13 +357,25 @@ async function main() {
     if (Date.now() > deadline) throw new Error('The installer did not replace the app within 90 s')
     await sleep(1000)
   }
-  step('package replaced', `lastUpdateTime ${before} → ${updatedAt()}`)
-  publish(current)
+  const installed = installedVersionCode()
+  if (baselineApk !== undefined && installed !== manifest.versionCode) {
+    throw new Error(`The installer applied versionCode ${installed}, expected ${manifest.versionCode}`)
+  }
+  step('package replaced', `versionCode ${current} → ${installed}; lastUpdateTime ${before} → ${updatedAt()}`)
+  publish(installed)
   await sleep(2000)
   launch()
   await waitFor(nodes => nodes.some(node => node.pkg === PACKAGE && node.cls.endsWith('EditText')), 'the saved pairing to reopen after the update', { timeout: 30_000 })
   screenshot('update-3-reopened')
   step('app reopened after the update')
+  if (activeBot) {
+    await waitFor(stop, 'the same Bot turn to remain active after reconnecting')
+    screenshot('update-4-turn-still-running')
+    host.stdin.write('FINISH\n')
+    await waitFor(nodes => find(nodes, `Got it: ${message}`) && !stop(nodes), 'the held turn to finish in the original chat')
+    screenshot('update-5-turn-replied')
+    step('original Bot turn stayed active through installation and finished after reconnecting')
+  }
   console.log(JSON.stringify({ ok: true, steps }, null, 2))
 }
 

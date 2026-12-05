@@ -745,7 +745,7 @@ async function main() {
 
   await page('updates', 'update-check · update-settings', async (r) => {
     const before = await channel('update-check')
-    await openSettingsPage('Updates & diagnostics')
+    await openSettingsPage('Computer updates & diagnostics')
     await wait('the Godbot section', `Godbot ${before.current}`)
     const phaseText = pluginUpdateText(before)
     await wait(`the update state "${phaseText}"`, phaseText)
@@ -763,7 +763,7 @@ async function main() {
 
   await page('diagnostics', 'diagnostics · diagnostics-clear', async (r) => {
     const before = await channel('diagnostics')
-    await openSettingsPage('Updates & diagnostics')
+    await openSettingsPage('Computer updates & diagnostics')
     const row = await scrollTo(nodes => find(nodes, 'Log entries'), 'Log entries')
     const shown = findInRow(ui(), row, String(before.total ?? before.entries?.length ?? 0))
     if (!shown) throw new Error(`Log entries does not show ${before.total}`)
@@ -780,12 +780,13 @@ async function main() {
 
   await page('about', 'update-check', async (r) => {
     const check = await channel('update-check')
-    await openSettingsPage('About Godbot')
+    await openSettingsPage('Computer updates & diagnostics')
+    await tapOn('the Android app updates link', 'Android app updates')
     const row = await wait('the Godbot row', 'Godbot')
     if (!findInRow(ui(), row, check.current)) throw new Error(`About does not show Godbot ${check.current}`)
     await wait('the phone app version', 'Phone app')
     shot('about')
-    r.read = `Godbot ${check.current}, phone app version, computer name`
+    r.read = `Android app updates opens About, Godbot ${check.current}, phone app version, computer name`
     r.write = '(read only)'
   })
 
