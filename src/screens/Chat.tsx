@@ -34,7 +34,7 @@ import { BackgroundTasksSheet } from './chat/background-tasks.tsx'
 import { partTasks } from '../team/background-tasks.ts'
 import { backgroundSummary } from '../../godbot/shared/background-tasks.js'
 import { processEntries, workAt, type LineWork, type MemberWorkOpen } from '../team/member-work.ts'
-import { groupToolRows, type ChatRow } from './chat/tool-groups.ts'
+import { groupToolRows, toolGroupOpen, type ChatRow } from './chat/tool-groups.ts'
 import { chatLayout, CONVERSATION_INSET, CONVERSATION_WIDTH, type ChatLayout } from './chat/layout.ts'
 import { bumpMarkdownImageCache } from './chat/markdown.tsx'
 
@@ -552,7 +552,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   // Expanded tool cards remain list rows, so long runs use the same windowing
   // as the rest of the inverted transcript.
   const rows = useMemo(() => groupedRows.flatMap(row =>
-    'tools' in row && openSteps[row.key] ? [row, ...row.tools] : [row]).reverse(), [groupedRows, openSteps])
+    'tools' in row && toolGroupOpen(row, openSteps) ? [row, ...row.tools] : [row]).reverse(), [groupedRows, openSteps])
   // Group rows show each member's name, color and mark; a team refresh that changes
   // none of these keeps the same map, so the rows are not drawn again.
   const memberKey = JSON.stringify((team?.bots ?? []).map(entry => [entry.id, entry.name, entry.color, entry.avatar?.shape, entry.avatar?.imageRef ?? entry.avatar?.image?.length]))
@@ -563,7 +563,8 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const openBoardItem = useCallback((workItemId: string) => navigation.navigate('WorkBoard', { id: workItemId }), [navigation])
 
   const renderRow = useCallback<ListRenderItem<ChatRow>>(({ item: row }) => {
-    if ('tools' in row) return <ToolGroupCard tools={row.tools} p={p} conversation={conversation} open={openSteps[row.key] === true} onToggle={toggleOf(row.key)} />
+    if ('tools' in row) return <ToolGroupCard tools={row.tools} p={p} conversation={conversation} open={toolGroupOpen(row, openSteps)}
+      onToggle={() => setOpenSteps(prev => ({ ...prev, [row.key]: !toolGroupOpen(row, prev) }))} />
     const { item } = row
     return (
       <ErrorBoundary inline>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { groupToolRows, type ItemRow } from './tool-groups.ts'
+import { groupToolRows, toolGroupOpen, type ItemRow } from './tool-groups.ts'
 
 const tool = (key: string, turn = 1, sessionId = 'a'): ItemRow => ({
   key, item: { kind: 'tool', turn, sessionId },
@@ -29,4 +29,12 @@ test('a tool receipt with a card stays visible between folded calls', () => {
   assert.deepEqual(groupToolRows([before, receipt, after, last]), [
     before, receipt, { key: 'tools:after', tools: [after, last] },
   ])
+})
+
+test('keeps an expanded call visible when newer calls first form a group', () => {
+  const [row] = groupToolRows([tool('one'), tool('two')])
+  assert.ok('tools' in row)
+  assert.equal(toolGroupOpen(row, { one: true }), true)
+  assert.equal(toolGroupOpen(row, { one: true, [row.key]: false }), false)
+  assert.equal(toolGroupOpen(row, {}), false)
 })

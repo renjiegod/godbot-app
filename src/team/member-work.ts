@@ -3,6 +3,8 @@
 // (member-work-model.js, execution-segments.js), so both show the same turn, the same
 // calls and the same counts.
 
+import type { ToolAgent } from '../connection.ts'
+
 /** A turn of a member's group Session: what a group line or a live work entry names. */
 export interface WorkAt { sessionId: string; turn: number }
 /** A group line's turn, with how many tools it had run (mobile.js `workOf`). */
@@ -26,6 +28,7 @@ export interface MemberWorkOpen { roomId: string; botId: string; at: Partial<Lin
 export interface ProcessRow {
   type: 'tool' | 'text' | 'input' | 'error'
   toolId?: string
+  agent?: ToolAgent
   workItemId?: string
   name?: string
   status?: string

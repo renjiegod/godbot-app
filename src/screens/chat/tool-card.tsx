@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
+import type { ToolAgent } from '../../connection.ts'
 import { useTeam } from '../../team/context.tsx'
 import { ChevronRightIcon } from '../../ui/icons.tsx'
 import { t } from '../../ui/i18n.ts'
 import { type Palette, type as typeScale } from '../../ui/tokens.ts'
 import type { ChatItem } from './items.tsx'
+import { agentAction, agentStatus } from './tool-agent.ts'
 import type { ItemRow } from './tool-groups.ts'
 
 const statusLabels: Record<string, string> = { running: 'Running', completed: 'Done', failed: 'Failed',
   pending: 'Pending', interrupted: 'Interrupted', declined: 'Declined' }
 const fields = { cwd: 'Working folder', input: 'Input', output: 'Output', error: 'Error', changes: 'Changes' }
-type Details = Partial<Record<keyof typeof fields, string>>
+type Details = Partial<Record<keyof typeof fields, string>> & { agent?: ToolAgent }
 
 export function ToolGroupCard({ tools, p, conversation, open, onToggle }: { tools: ItemRow[]; p: Palette; conversation: boolean; open: boolean; onToggle: () => void }) {
   const name = t('{count} tool calls', { count: tools.length })
@@ -37,11 +39,15 @@ export function ToolCard({ item, p, conversation, open, onToggle, scope, onOpenB
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const canOpen = !!toolId && !!botId && !!sessionId && turn !== undefined
+  const isAgent = item.agent !== undefined || name === 'collabAgentToolCall' || name === 'subAgentActivity'
+  const agentPreview = JSON.stringify(item.agent)
+  const liveTool = (scope === 'delegated' || isAgent) && (status === 'running' || status === 'pending')
+  const liveAgent = item.agent?.action === 'started' && item.agent.agents?.some(agent => agent.status === 'running')
   useEffect(() => {
     if (!open || !canOpen) return
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const live = scope === 'delegated' && (status === 'running' || status === 'pending')
+    let runningAgent = liveAgent
     setDetail(null)
     setFailed(false)
     const load = async () => {
@@ -50,21 +56,29 @@ export function ToolCard({ item, p, conversation, open, onToggle, scope, onOpenB
         if (!current) return
         setDetail(previous => JSON.stringify(previous) === JSON.stringify(data) ? previous : data)
         setFailed(false)
+        runningAgent = data.agent?.action === 'started' && data.agent.agents?.some(agent => agent.status === 'running')
       } catch {
         if (current) setFailed(true)
       }
-      if (current && live) timer = setTimeout(() => void load(), 1200)
+      if (current && (liveTool || runningAgent)) timer = setTimeout(() => void load(), 1200)
     }
     void load()
     return () => { current = false; clearTimeout(timer) }
-  }, [open, canOpen, botId, sessionId, turn, toolId, status, scope, call, retry])
+  }, [open, canOpen, botId, sessionId, turn, toolId, status, scope, call, retry, liveTool, liveAgent, agentPreview])
   const label = t(statusLabels[status ?? ''] ?? 'Unknown')
+  const agent = detail?.agent ?? item.agent
+  const title = isAgent || agent ? t(agentAction(agent?.action)) : name
+  const targets = agent?.agents ?? []
+  const targetStatus = targets.length === 1 ? t(agentStatus(targets[0].status)) : ''
+  const preview = targets.length > 1 ? t('{count} agents', { count: targets.length })
+    : [targets[0]?.path, targetStatus].filter(Boolean).join(' · ')
+  const subtitle = preview || text
+  const showStatus = label !== targetStatus && !(status === 'completed' && (targetStatus || (conversation && !open)))
   const heading = <>
     <Text numberOfLines={conversation && !open ? 1 : undefined}
-      style={[typeScale.small, styles.target, { color: conversation ? p.ink2 : p.ink, fontWeight: conversation ? '500' : '600' }]}>{name}</Text>
-    {text ? <Text numberOfLines={open ? undefined : conversation ? 1 : 2} style={[typeScale.caption, styles.target, { color: p.ink2 }]}>{text}</Text> : null}
-    {conversation && !open && status === 'completed' ? null
-      : <Text style={[typeScale.caption, !conversation && styles.status, { color: status === 'failed' ? p.danger : status === 'running' ? p.accent : p.ink2 }]}>{label}</Text>}
+      style={[typeScale.small, styles.target, { color: conversation ? p.ink2 : p.ink, fontWeight: conversation ? '500' : '600' }]}>{title}</Text>
+    {subtitle ? <Text numberOfLines={open ? undefined : conversation ? 1 : 2} style={[typeScale.caption, styles.target, { color: p.ink2 }]}>{subtitle}</Text> : null}
+    {showStatus ? <Text style={[typeScale.caption, !conversation && styles.status, { color: status === 'failed' ? p.danger : status === 'running' ? p.accent : p.ink2 }]}>{label}</Text> : null}
     {scope === 'delegated' && item.exitCode !== undefined
       ? <Text style={[typeScale.caption, { color: p.ink2 }]}>{t('Exit code {code}', { code: item.exitCode })}</Text> : null}
     {scope === 'delegated' && item.durationMs !== undefined
@@ -75,7 +89,7 @@ export function ToolCard({ item, p, conversation, open, onToggle, scope, onOpenB
   const headingStyle = [styles.heading, conversation && styles.inlineHeading, linked ? styles.workHeading : undefined]
   const callHeading = canOpen
     ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-        accessibilityLabel={[name, text, label].filter(Boolean).join(', ')}
+        accessibilityLabel={[title, subtitle, showStatus ? label : ''].filter(Boolean).join(', ')}
         style={({ pressed }) => [...headingStyle, pressed && { backgroundColor: p.hover }]} onPress={onToggle}>{heading}</Pressable>
     : <View style={headingStyle}>{heading}</View>
   return <View style={conversation ? undefined : [styles.card, { borderColor: p.line2 }]}>
@@ -91,16 +105,40 @@ export function ToolCard({ item, p, conversation, open, onToggle, scope, onOpenB
     {open && canOpen ? <View style={[styles.body, { borderColor: p.line }, conversation && [styles.inlineBody, { backgroundColor: p.card }]]}>
       {failed ? <Text accessibilityRole="button" onPress={() => setRetry(n => n + 1)} style={{ color: p.accent }}>{t('Retry')}</Text>
         : detail === null ? <Text style={{ color: p.ink2 }}>{t('Loading…')}</Text>
-        : !Object.values(detail).some(Boolean) ? <Text style={{ color: p.ink2 }}>{t('No tool details recorded')}</Text>
-        : Object.entries(fields).map(([key, title]) => {
-          const value = detail[key as keyof Details]
-          return value ? <View key={key}>
-            <Text style={[typeScale.caption, { color: p.ink2 }]}>{t(title)}</Text>
-            <Text selectable style={[typeScale.small, { color: p.ink }]}>{value}</Text>
-          </View> : null
-        })}
+        : <ToolDetails detail={detail} p={p} />}
     </View> : null}
   </View>
+}
+
+function ToolDetails({ detail, p }: { detail: Details; p: Palette }) {
+  const { agent } = detail
+  const rows = (Object.keys(fields) as (keyof typeof fields)[]).map(key => [fields[key], detail[key]] as const)
+  const agentRows = [
+    [agent?.action === 'sendInput' || agent?.action === 'sendMessage' ? 'Message' : 'Task prompt', agent?.prompt],
+    ['Model', agent?.model],
+    ['Reasoning effort', agent?.reasoningEffort],
+  ] as const
+  const agents = agent?.agents ?? []
+  const values = [...agentRows, ...rows].filter(([, value]) => value)
+  if (values.length === 0 && agents.length === 0 && !agent?.truncated) return <Text style={{ color: p.ink2 }}>{t('No tool details recorded')}</Text>
+  return <>
+    {values.map(([label, value]) => <View key={label}>
+      <Text style={[typeScale.caption, { color: p.ink2 }]}>{t(label)}</Text>
+      <Text selectable style={[typeScale.small, { color: p.ink }]}>{value}</Text>
+    </View>)}
+    {agents.length > 0 ? <View style={styles.agents}>
+      <Text style={[typeScale.caption, { color: p.ink2 }]}>{t('Agents')}</Text>
+      {agents.map(target => <View key={target.threadId} style={[styles.agent, { borderColor: p.line2 }]}>
+        <View style={styles.agentHeading}>
+          <Text selectable style={[typeScale.small, styles.agentName, { color: p.ink, fontWeight: '600' }]}>{target.path || target.threadId}</Text>
+          {target.status ? <Text style={[typeScale.caption, { color: p.ink2 }]}>{t(agentStatus(target.status))}</Text> : null}
+        </View>
+        {target.path ? <Text selectable style={[typeScale.caption, { color: p.ink2 }]}>{target.threadId}</Text> : null}
+        {target.message ? <Text selectable style={[typeScale.small, { color: p.ink }]}>{target.message}</Text> : null}
+      </View>)}
+    </View> : null}
+    {agent?.truncated ? <Text style={[typeScale.caption, { color: p.ink2 }]}>{t('Agent details were truncated')}</Text> : null}
+  </>
 }
 
 const styles = StyleSheet.create({
@@ -115,4 +153,8 @@ const styles = StyleSheet.create({
   status: { marginLeft: 'auto' },
   body: { borderTopWidth: StyleSheet.hairlineWidth, padding: 10, gap: 8 },
   inlineBody: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, marginBottom: 8 },
+  agents: { gap: 6 },
+  agent: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, padding: 8, gap: 4 },
+  agentHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  agentName: { flex: 1, minWidth: 0 },
 })

@@ -4,6 +4,12 @@ export interface ItemRow { item: ChatItem; key: string; stamp?: string }
 export interface ToolGroupRow { tools: ItemRow[]; key: string }
 export type ChatRow = ItemRow | ToolGroupRow
 
+// A second call can arrive while the first call is expanded. Keep it visible
+// when the group forms, while still allowing the group's own disclosure to close.
+export function toolGroupOpen(row: ToolGroupRow, expanded: Record<string, boolean>): boolean {
+  return expanded[row.key] ?? row.tools.some(tool => expanded[tool.key] === true)
+}
+
 export function groupToolRows(rows: ItemRow[]): ChatRow[] {
   const grouped: ChatRow[] = []
   for (let start = 0; start < rows.length;) {

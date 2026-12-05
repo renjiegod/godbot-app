@@ -215,6 +215,15 @@ export interface DelegatedWork {
 }
 export interface DelegatedToolsRef { botId: string; sessionId: string; turn: number }
 
+export interface ToolAgent {
+  action: string
+  model?: string
+  reasoningEffort?: string
+  prompt?: string
+  truncated?: boolean
+  agents?: { threadId: string; path?: string; status?: string; message?: string }[]
+}
+
 /** One task of a chat part's background work, as the host lists it in `work.background`
  * (godbot/shared/background-tasks.js names and summarizes it). `output`: the host reads
  * the end of its output (`background-output`); `stop`: it stops the task (`background-stop`). */

@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics'
 import { t, clockLabel, messageClock } from '../../ui/i18n.ts'
 import { CheckIcon } from '../../ui/icons.tsx'
 import { Avatar } from '../../ui/marks.tsx'
-import type { Bot, DelegatedToolsRef } from '../../connection.ts'
+import type { Bot, DelegatedToolsRef, ToolAgent } from '../../connection.ts'
 import { imPlatform } from '../../../godbot/shared/im-platforms.js'
 import { inkColor, radius, type as typeScale, useTheme, type Palette } from '../../ui/tokens.ts'
 import { Markdown, hasBlockContent } from './markdown.tsx'
@@ -29,6 +29,7 @@ export interface ChatItem {
   kind: 'bot' | 'user' | 'event' | 'answer' | 'view' | 'divider' | 'steps' | 'tool' | 'closed' | 'post' | 'relay' | 'turn-status'
   timelineId?: string
   toolId?: string
+  agent?: ToolAgent
   status?: string
   cause?: string
   restart?: { phase: 'waiting' | 'retry' } | { phase: 'resumed'; turn: number }

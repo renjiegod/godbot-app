@@ -149,7 +149,7 @@ export function DelegatedToolsSheet({ target, onClose }: { target: DelegatedTool
       </View>}
       renderItem={({ item: row }) => {
         const item: ChatItem = { kind: 'tool', ...target, toolId: row.toolId, status: shownStatus(row.status, active),
-          name: row.name || t('Tool call'), text: row.text, exitCode: row.exitCode, durationMs: row.durationMs }
+          name: row.name || t('Tool call'), text: row.text, exitCode: row.exitCode, durationMs: row.durationMs, agent: row.agent }
         return <ToolCard item={item} p={p} conversation scope="delegated" open={row.toolId !== undefined && openedId === row.toolId}
           onToggle={() => setExpanded(openedId === row.toolId ? null : row.toolId)} />
       }} />
@@ -287,7 +287,7 @@ function Process({ botId, target, reading, p, onOpenBoardItem }: {
   const newest = segments.findLastIndex(segment => segment.type === 'tools')
   const item = (row: ProcessRow): ChatItem => ({
     kind: 'tool', botId, sessionId: target.sessionId, turn: target.turn, toolId: row.toolId,
-    status: shownStatus(row.status, live), name: row.name || t('Tool call'), text: row.text, workItemId: row.workItemId,
+    status: shownStatus(row.status, live), name: row.name || t('Tool call'), text: row.text, workItemId: row.workItemId, agent: row.agent,
   })
   const tool = (row: ChatItem, key: string, child: boolean) => (
     <View key={key} style={child ? styles.child : undefined}>
