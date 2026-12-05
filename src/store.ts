@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store'
 import { deviceIdFor, generateKeyPair, randomToken, type DeviceIdentity, type PairingOffer } from '../godbot/link/index.ts'
 import type { ComputerHello, SavedMachine } from './machine/model.ts'
 import { forgetPushKey } from './team/push-keys.ts'
+import type { RelayAccountSession } from './team/relay-account.ts'
 
 export interface PhoneIdentity extends DeviceIdentity {
   accessToken: string
@@ -11,10 +12,13 @@ export interface PhoneIdentity extends DeviceIdentity {
 export interface StoredComputer extends SavedComputer { addedAt: number }
 interface ComputerList { activeId: string | null; computers: StoredComputer[] }
 
-export type SavedComputer = Omit<PairingOffer, 'code'>
+export type SavedComputer = Omit<PairingOffer, 'code'> & {
+  relayAccount?: { sessionId: string; kind: 'team-host' | 'computer-host' }
+}
 
 const IDENTITY = 'godbot.identity'
 const COMPUTER = 'godbot.computer'
+const ACCOUNT = 'godbot.relay-account.v1'
 // Keystore-backed storage. The keys never leave this phone, not even in a backup.
 const LOCAL = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
 
@@ -39,9 +43,10 @@ export async function loadIdentity(): Promise<PhoneIdentity> {
   return identity
 }
 
-// The computer list is the one record of paired computers; the active one is
-// the one the app links to.
+// The Android foreground service restores the same target as the app.
 export async function loadComputer(): Promise<SavedComputer | undefined> {
+  const account = await loadAccount()
+  if (account?.selected) return account.selected
   const { activeId, computers } = await listComputers()
   return computers.find(item => item.hostDeviceId === activeId) ?? computers[0]
 }
@@ -77,13 +82,16 @@ export async function addComputer(offer: PairingOffer): Promise<SavedComputer> {
   list.computers = known === undefined ? [...list.computers, computer] : list.computers.map(item => item === known ? computer : item)
   list.activeId = computer.hostDeviceId
   await SecureStore.setItemAsync(COMPUTERS, JSON.stringify(list), LOCAL)
+  await selectAccountComputer(null)
   return computer
 }
 
 export async function setActiveComputer(hostDeviceId: string): Promise<void> {
   const list = await listComputers()
+  if (!list.computers.some(item => item.hostDeviceId === hostDeviceId)) return
   list.activeId = hostDeviceId
   await SecureStore.setItemAsync(COMPUTERS, JSON.stringify(list), LOCAL)
+  await selectAccountComputer(null)
 }
 
 export async function removeComputer(hostDeviceId: string): Promise<StoredComputer[]> {
@@ -143,4 +151,48 @@ export async function markMachineConnected(id: string, hello: ComputerHello): Pr
 }
 export async function forgetMachine(id: string): Promise<void> {
   await updateMachines(items => items.filter(x => x.hostDeviceId !== id))
+}
+
+interface SavedAccount {
+  session: RelayAccountSession
+  selected: SavedComputer | null
+}
+
+export async function loadAccount(): Promise<SavedAccount | null> {
+  const saved = await read(ACCOUNT) as SavedAccount | undefined
+  if (!saved?.session || typeof saved.session.token !== 'string' || typeof saved.session.deviceId !== 'string' ||
+      typeof saved.session.accountKey !== 'string' || typeof saved.session.accountId !== 'string' ||
+      typeof saved.session.username !== 'string' || typeof saved.session.server !== 'string' || !validIdentity(saved.session.teamIdentity) ||
+      !validIdentity(saved.session.machineIdentity)) return null
+  const choice = saved.selected?.relayAccount
+  return { session: saved.session, selected: choice?.kind === 'team-host' && choice.sessionId === saved.session.deviceId ? saved.selected : null }
+}
+
+let accountWrites = Promise.resolve()
+function updateAccount(edit: (before: SavedAccount | null) => SavedAccount | null) {
+  const write = accountWrites.then(async () => {
+    const before = await loadAccount()
+    const next = edit(before)
+    if (next === before) return
+    if (next === null) await SecureStore.deleteItemAsync(ACCOUNT, LOCAL)
+    else await SecureStore.setItemAsync(ACCOUNT, JSON.stringify(next), LOCAL)
+  })
+  accountWrites = write.catch(() => {})
+  return write
+}
+
+export function saveAccount(session: RelayAccountSession): Promise<void> {
+  return updateAccount(() => ({ session, selected: null }))
+}
+
+export function selectAccountComputer(selected: SavedComputer | null, expectedSessionId?: string): Promise<void> {
+  return updateAccount(account => {
+    if (!account || (expectedSessionId !== undefined && account.session.deviceId !== expectedSessionId)) return account
+    if (selected && selected.relayAccount?.sessionId !== account.session.deviceId) return account
+    return { session: account.session, selected }
+  })
+}
+
+export function clearAccount(sessionId: string): Promise<void> {
+  return updateAccount(account => account?.session.deviceId === sessionId ? null : account)
 }

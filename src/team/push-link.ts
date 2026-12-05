@@ -3,7 +3,7 @@
 // without push only means the phone gets nothing while the app is closed.
 import type { RelayTransport, RpcClient } from '../../godbot/link/index.ts'
 import { PUSH_KEY_METHOD } from '../../godbot/link/push.ts'
-import { relayOf } from '../connection.ts'
+import { isRelayAccountLink, relayOf } from '../connection.ts'
 import { listComputers, readPrefs } from '../store.ts'
 import { fcmToken } from './fcm.ts'
 import { ensurePushKey } from './push-keys.ts'
@@ -50,6 +50,10 @@ export async function setupPush(client: RpcClient, relay: RelayTransport | undef
 
 /** setupPush with the relay socket the link was opened on. */
 export function setupPushFor(client: RpcClient, hostDeviceId: string): Promise<PushState> {
+  if (isRelayAccountLink(client)) {
+    last = null
+    return Promise.resolve(set({ status: 'no-server' }))
+  }
   last = { client, hostDeviceId }
   return setupPush(client, relayOf(client), hostDeviceId)
 }

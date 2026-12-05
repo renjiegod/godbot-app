@@ -1309,7 +1309,10 @@ export function Computers({ navigation }: any) {
     <Screen title="">
       <BackRow title={t('Connections')} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-        {!DEMO && <Section><Row label={t('Remote Access')} onPress={() => actions.machines(team?.prefs)} /></Section>}
+        {!DEMO && <Section>
+          <Row label={t('Relay account')} value={actions.accountName} onPress={actions.account} />
+          <Row label={t('Remote Access')} onPress={() => actions.machines(team?.prefs)} />
+        </Section>}
         <Section label={t('Godbot teams')}>
           {list.map(item => {
             const active = item.hostDeviceId === computer?.hostDeviceId

@@ -13,7 +13,10 @@ import { previewPairing, type PairingPreview } from '../team/pairing-link.ts'
 import { t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 
-export function Pair({ identity, offer, machineEntry = false, onPaired, onMachine, onMachines, onCancel }: { identity: PhoneIdentity; offer?: string | null; machineEntry?: boolean; onPaired: (computer: SavedComputer) => void; onCancel?: () => void; onMachine: (machine: SavedMachine) => void; onMachines?: () => void }) {
+export function Pair({ identity, offer, machineEntry = false, accountName, onAccount, onPaired, onMachine, onMachines, onCancel }: {
+  identity: PhoneIdentity; offer?: string | null; machineEntry?: boolean; accountName?: string; onAccount: () => void
+  onPaired: (computer: SavedComputer) => void; onCancel?: () => void; onMachine: (machine: SavedMachine) => void; onMachines?: () => void
+}) {
   const { p } = useTheme()
   const insets = useSafeAreaInsets()
   const [permission, requestPermission] = useCameraPermissions()
@@ -104,10 +107,14 @@ export function Pair({ identity, offer, machineEntry = false, onPaired, onMachin
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: p.main }}>
       <ScrollView contentContainerStyle={[styles.center, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
-        <Text style={[typeScale.largeTitle, { color: p.ink, textAlign: 'center' }]}>{t(machineEntry ? 'Pair a remote device' : 'Pair with your computer')}</Text>
+        <Text style={[typeScale.largeTitle, { color: p.ink, textAlign: 'center' }]}>{t(machineEntry ? 'Pair a remote device' : 'Connect to Godbot')}</Text>
+        {!machineEntry && <Pressable accessibilityRole="button" onPress={onAccount} disabled={busy}
+          style={[styles.button, { backgroundColor: p.accent, marginTop: 16 }]}>
+          <Text style={[typeScale.settingsRow, { color: p.accentInk, fontWeight: '600' }]}>{t(accountName ? 'Relay account' : 'Sign in to relay account')}</Text>
+        </Pressable>}
         <Text style={[typeScale.settingsRow, { color: p.ink2, marginTop: 12, textAlign: 'center' }]}>{t(machineEntry
           ? 'On your Mac or Linux device, open Godbot Computer Host and create a pairing offer. Scan its QR code or paste its link here.'
-          : 'On the computer, open Godbot, go to Settings → Phone and show a QR code. Then scan it here.')}</Text>
+          : 'To scan a QR code, open Godbot on your computer and go to Settings → Phone.')}</Text>
         <View style={[styles.camera, { backgroundColor: p.sidebar, borderColor: p.line }]}>
           {permission?.granted
             ? <CameraView style={StyleSheet.absoluteFill} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={busy ? undefined : ({ data }) => review(data)} />

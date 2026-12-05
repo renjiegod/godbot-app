@@ -1,7 +1,7 @@
 import { Platform } from 'react-native'
 // Modified for Godbot. See NOTICE.
 import { RelayTransport, RpcClient, SecureTransport } from '../godbot/link/index.ts'
-import type { PhoneIdentity, SavedComputer } from './store.ts'
+import { loadAccount, type PhoneIdentity, type SavedComputer } from './store.ts'
 import type { ConnectorsView } from './team/connectors.ts'
 
 type BotResult<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
@@ -299,9 +299,10 @@ function phoneName(): string {
 export interface ShownView { id?: string; title?: string; view?: unknown }
 
 // The relay under each link, for push registration and background liveness checks.
-const relays = new WeakMap<RpcClient, { transport: RelayTransport; receivedFrames: () => number }>()
+const relays = new WeakMap<RpcClient, { transport: RelayTransport; receivedFrames: () => number; account: boolean }>()
 export const relayOf = (client: RpcClient): RelayTransport | undefined => relays.get(client)?.transport
 export const relayFramesReceived = (client: RpcClient): number => relays.get(client)?.receivedFrames() ?? 0
+export const isRelayAccountLink = (client: RpcClient): boolean => relays.get(client)?.account ?? false
 
 /**
  * Opens the encrypted link to the computer. The pairing code goes only with the first
@@ -309,14 +310,21 @@ export const relayFramesReceived = (client: RpcClient): number => relays.get(cli
  * attempt that never finishes (in the background no JS timer fires to time it out).
  */
 export async function openLink(computer: SavedComputer, identity: PhoneIdentity, pairingCode?: string, onClient?: (client: RpcClient) => void): Promise<RpcClient> {
+  const choice = computer.relayAccount
+  const account = choice ? (await loadAccount())?.session : undefined
+  if (choice && (account?.deviceId !== choice.sessionId || account.server !== computer.server)) {
+    throw Object.assign(new Error('Your relay account session ended. Sign in again.'), { code: 'ACCOUNT_SESSION_ENDED' })
+  }
+  const local = account === undefined ? identity : choice?.kind === 'team-host' ? account.teamIdentity : account.machineIdentity
   let receivedFrames = 0
   const relay = new RelayTransport(computer.server, {
-    deviceId: identity.deviceId,
-    identityKey: identity.publicKey,
-    accessToken: identity.accessToken,
+    deviceId: local.deviceId,
+    identityKey: local.publicKey,
+    accessToken: local.accessToken,
     targetDeviceId: computer.hostDeviceId,
+    accountToken: account?.token,
     // Offer Godbot's push extension; it is used only when the relay supports it.
-    push: true,
+    push: account === undefined,
     createSocket(url) {
       const socket = new WebSocket(url)
       // The transport's byte counter only tracks ciphertext. Heartbeats are control frames.
@@ -324,11 +332,11 @@ export async function openLink(computer: SavedComputer, identity: PhoneIdentity,
       return socket
     },
   })
-  const secure = new SecureTransport(relay, identity, { deviceId: computer.hostDeviceId, identityKey: computer.hostKey }, {
-    hello: { name: phoneName(), ...(pairingCode === undefined ? {} : { pairingCode }) },
+  const secure = new SecureTransport(relay, local, { deviceId: computer.hostDeviceId, identityKey: computer.hostKey }, {
+    hello: { name: phoneName(), ...(pairingCode === undefined || account !== undefined ? {} : { pairingCode }) },
   })
   const client = new RpcClient(secure)
-  relays.set(client, { transport: relay, receivedFrames: () => receivedFrames })
+  relays.set(client, { transport: relay, receivedFrames: () => receivedFrames, account: account !== undefined })
   onClient?.(client)
   await client.connect()
   return client

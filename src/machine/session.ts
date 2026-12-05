@@ -23,7 +23,7 @@ export class MachineConnection {
     this.state = { ...this.state, ...patch }
     if (!this.closed) this.update(this.state)
   }
-  async connect(open: (capture: (client: RpcClient) => void) => Promise<RpcClient>) {
+  async connect(open: (capture: (client: RpcClient) => void) => Promise<RpcClient>, viaAccount = false) {
     try {
       const client = await open((c) => {
         this.client = c
@@ -38,7 +38,7 @@ export class MachineConnection {
       this.publish({ connecting: false, hello, error: undefined })
       return hello
     } catch (e) {
-      if (!this.closed) this.lost(machineError(e))
+      if (!this.closed) this.lost(machineError(e, viaAccount))
     }
   }
   async refresh() {

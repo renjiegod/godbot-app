@@ -24,10 +24,10 @@
 ## Install and pair
 
 1. Download `godbot-<version>.apk` from the [latest release](https://github.com/renjiegod/godbot-app/releases/latest). Open it and allow installs from that source if Android asks.
-2. On your computer, open **Godbot → Settings → Phone**. Enter your Godbot Server’s WebSocket URL, such as `wss://relay.example.com/v1/link`, enable phone access, and show the pairing QR code.
-3. On Android, tap **Use the camera** to scan the code, or paste the pairing link. Check the computer and server shown before tapping **Pair**.
+2. Sign in to your relay account on the computer and on Android. On Android, choose **Sign in to relay account** on the welcome screen or **Settings → Connections → Relay account**.
+3. The account lists your devices. Open a workbench to use its Bots and work board. Select **Revoke** under **Relay account** to remove another device from the account.
 
-Open a Bot and send a message to confirm your link. Use **Settings → Connections** to pair or switch teams. If the app asks for a Godbot upgrade, update Godbot on that computer and reconnect.
+For a relay without account support, open **Godbot → Settings → Phone** on the computer. Enter its WebSocket address and show the pairing QR code. In Android, scan it with **Use the camera**, or paste the pairing link. If the app asks for a Godbot upgrade, update Godbot on that computer and reconnect.
 
 ## What you can do
 
@@ -38,7 +38,7 @@ Open a Bot and send a message to confirm your link. Use **Settings → Connectio
 
 ## Remote Access
 
-Open **Remote Access** from the drawer, **Settings → Connections**, or the first pairing screen. On the target, set up [Godbot Computer Host](https://github.com/renjiegod/godbot/tree/main/computer-host) and create a device pairing offer. Scan it or paste the link and confirm the displayed host fingerprint. Remote device pairings are saved separately from team pairings.
+Open **Remote Access** from the drawer, **Settings → Connections**, or the welcome screen. Supported computers signed in to the same relay account appear here once remote access is enabled on those computers. The target still approves desktop or terminal sessions. A computer outside the account can share a pairing offer from [Godbot Computer Host](https://github.com/renjiegod/godbot/tree/main/computer-host).
 
 - **View desktop** opens the target display in view-only mode. Select **Request control** to ask the host for pointer and keyboard access. Use the trackpad to move the pointer, tap, drag with a long press, or scroll with two fingers. Open **Keyboard** for composed text and shortcuts, and **Display settings** for monitor selection, zoom, and connection details.
 - **Open terminal** asks for a separate shell grant and shows the account on the target. It also works on headless Linux. Leaving the app in the background ends the machine session.
@@ -47,7 +47,7 @@ Open **Remote Access** from the drawer, **Settings → Connections**, or the fir
 
 The phone and computer each dial Godbot Server over an outbound WebSocket. The [Godbot link](https://github.com/renjiegod/godbot/tree/main/src/link) uses Noise IK to encrypt traffic between paired devices.
 
-Enable **Settings → Keep connected in background** to use Android’s foreground service and reconnect after link drops. If Android stops it, check the **Battery optimization** and **Auto-start and lock** shortcuts in Settings. Deployments with Firebase configured on both ends can also deliver encrypted push notifications.
+Enable **Settings → Keep connected in background** to use Android’s foreground service and reconnect after link drops. If Android stops it, check the **Battery optimization** and **Auto-start and lock** shortcuts in Settings. QR-paired deployments with Firebase configured on both ends can also deliver encrypted push notifications.
 
 **Settings → About Godbot → Check for app updates** reads `/app/latest.json` from your active computer’s relay. The app checks the APK size and SHA-256 before opening the Android installer. For a GitHub download, verify the APK with its accompanying `.apk.sha256` using `sha256sum -c`. Android upgrades in place when both APKs use the same signing key. Switching from a differently signed test build requires uninstalling it first, which clears local settings and pairings.
 

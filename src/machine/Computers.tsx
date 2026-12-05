@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
@@ -31,12 +31,18 @@ import { Action } from './Action.tsx'
 export function RemoteComputers({
   identity,
   initial,
+  accountDevices,
+  accountName,
+  onAccount,
   onPair,
   onSession,
   onBack,
 }: {
   identity: PhoneIdentity
   initial?: SavedMachine | null
+  accountDevices: SavedMachine[]
+  accountName?: string
+  onAccount: () => void
   onSession: (active: boolean) => void
   onPair: () => void
   onBack: () => void
@@ -44,8 +50,11 @@ export function RemoteComputers({
   const p = useMachinePalette(),
     insets = useSafeAreaInsets(),
     dimensions = useWindowDimensions()
-  const [items, setItems] = useState<SavedMachine[]>([]),
+  const [paired, setPaired] = useState<SavedMachine[]>([]),
     [target, setTarget] = useState<SavedMachine | null>(initial ?? null)
+  const items = useMemo(() => [
+    ...accountDevices, ...paired.filter(device => !accountDevices.some(account => account.hostDeviceId === device.hostDeviceId)),
+  ], [accountDevices, paired])
   const [state, setState] = useState<MachineState>({ connecting: !!initial }),
     [attempt, retry] = useState(0),
     [full, setFull] = useState(false)
@@ -55,7 +64,7 @@ export function RemoteComputers({
   const [failedDetails, setFailedDetails] = useState(false)
   const [endedShell, setEndedShell] = useState<{ id: string; code: number | null } | null>(null)
   const conn = useRef<MachineConnection | null>(null)
-  const load = useCallback(() => listMachines().then(setItems), [])
+  const load = useCallback(() => listMachines().then(setPaired), [])
   useEffect(() => {
     void load()
     return linkManager.pause()
@@ -75,8 +84,8 @@ export function RemoteComputers({
     setState({ connecting: true })
     if (AppState.currentState === 'active' || AppState.currentState === null) {
       void c
-        .connect((capture) => openLink(target, identity, undefined, capture))
-        .then((hello) => hello && markMachineConnected(target.hostDeviceId, hello).then(load))
+        .connect(capture => openLink(target, identity, undefined, capture), !!target.relayAccount)
+        .then(hello => { if (hello && !target.relayAccount) return markMachineConnected(target.hostDeviceId, hello).then(load) })
         .catch(() => {})
     } else setState({ connecting: false, error: 'Session ended in background' })
     const listener = AppState.addEventListener('change', (value) => {
@@ -92,7 +101,14 @@ export function RemoteComputers({
       c.dispose()
       conn.current = null
     }
-  }, [target?.hostDeviceId, target?.server, target?.hostKey, identity, attempt])
+  }, [target?.hostDeviceId, target?.server, target?.hostKey, target?.relayAccount?.sessionId, identity, attempt])
+  useEffect(() => {
+    if (!target?.relayAccount) return
+    if (!accountDevices.some(device => device.hostDeviceId === target.hostDeviceId && device.relayAccount?.sessionId === target.relayAccount?.sessionId)) {
+      conn.current?.dispose()
+      setTarget(null)
+    }
+  }, [accountDevices, target])
   useEffect(() => {
     onSession(!!state.session)
     return () => onSession(false)
@@ -224,11 +240,12 @@ export function RemoteComputers({
       {!target ? (
         <ScrollView contentContainerStyle={{ padding: 18, gap: 12 }}>
           <Text style={[typeScale.largeTitle, { color: p.ink }]}>{t('Devices')}</Text>
+          <Action label={accountName ? 'Relay account' : 'Sign in to relay account'} onPress={onAccount} />
           {!items.length ? (
             <View style={{ padding: 18, backgroundColor: p.card, borderRadius: 12, gap: 10 }}>
-              <Text style={{ color: p.cardInk, fontWeight: '600' }}>{t('No paired devices')}</Text>
+              <Text style={{ color: p.cardInk, fontWeight: '600' }}>{t(accountName ? 'No remote access devices on this account' : 'No paired devices')}</Text>
               <Text style={{ color: p.cardSecondary }}>
-                {t('Create a pairing offer in Godbot Computer Host on your Mac or Linux device.')}
+                {t(accountName ? 'Sign in to the same relay account on a computer with remote access enabled.' : 'Create a pairing offer in Godbot Computer Host on your Mac or Linux device.')}
               </Text>
               <Action label="Pair device" primary onPress={onPair} />
             </View>
@@ -240,7 +257,7 @@ export function RemoteComputers({
                 accessibilityLabel={item.name}
                 accessibilityHint={[
                   item.os,
-                  t(item.desktop ? 'Desktop' : 'No graphical session'),
+                  item.relayAccount ? t('Relay account') : t(item.desktop ? 'Desktop' : 'No graphical session'),
                   item.terminal ? t('Terminal') : null,
                   item.lastConnected
                     ? t('Last connected') + ' ' + new Date(item.lastConnected).toLocaleString()
@@ -267,7 +284,7 @@ export function RemoteComputers({
                   <Text style={{ color: p.cardSecondary }}>
                     {[
                       item.os,
-                      t(item.desktop ? 'Desktop' : 'No graphical session'),
+                      item.relayAccount ? t('Relay account') : t(item.desktop ? 'Desktop' : 'No graphical session'),
                       item.terminal ? t('Terminal') : null,
                     ]
                       .filter(Boolean)
@@ -485,7 +502,7 @@ export function RemoteComputers({
                 [t('Shell account'), hello?.account ?? target.account],
                 [
                   t('Last connected'),
-                  new Date(
+                  target.relayAccount ? '—' : new Date(
                     items.find((i) => i.hostDeviceId === target.hostDeviceId)?.lastConnected ?? target.lastConnected,
                   ).toLocaleString(),
                 ],
@@ -497,6 +514,7 @@ export function RemoteComputers({
                   </Text>
                 </View>
               ))}
+              {target.relayAccount ? <Text style={{ color: p.ink2 }}>{t('This device is managed under Relay account.')}</Text> : <>
               <Action
                 label="Forget device"
                 onPress={() =>
@@ -523,6 +541,7 @@ export function RemoteComputers({
                   'To revoke access on the device, open Godbot Computer Host and remove this phone from Paired controllers.',
                 )}
               </Text>
+              </>}
               <Action label="Done" onPress={() => setInfo(false)} />
             </ScrollView>
           </View>

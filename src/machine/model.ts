@@ -76,12 +76,14 @@ export function machineEndReason(reason?: string): string {
   return Object.hasOwn(sessionEndLabels, reason) ? sessionEndLabels[reason] : reason
 }
 
-export function machineError(error: unknown): string {
+export function machineError(error: unknown, viaAccount = false): string {
   const code = String((error as { code?: unknown })?.code ?? '')
   if (code === 'HOST_OFFLINE') return 'Computer offline'
   if (code === 'INPUT_REVOKED') return 'Remote control permission was revoked. You can still view the screen.'
   if (code === 'INPUT_DENIED') return 'The computer declined control. You can still view its screen.'
-  if (code === 'NOT_PAIRED' || code === 'DEVICE_REVOKED') return 'Pair again with a fresh offer from this computer.'
+  if (['NOT_PAIRED', 'DEVICE_REVOKED', 'ACCOUNT_DENIED', 'ACCOUNT_SESSION_ENDED'].includes(code)) {
+    return viaAccount ? 'Check this device under Relay account and sign in again if needed.' : 'Pair again with a fresh offer from this computer.'
+  }
   if (code === 'RPC_TIMEOUT' || code === 'SERVER_UNREACHABLE') return 'Connection timed out'
   if (code === 'TRANSPORT_CLOSED' || code === 'CLIENT_CLOSED') return 'Connection lost'
   return error instanceof Error ? error.message : String(error)

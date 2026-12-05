@@ -104,6 +104,8 @@ export const offline = () => Object.assign(new Error(t('Not connected to the com
 
 function sameTarget(a: { computer: SavedComputer; identity: PhoneIdentity }, computer: SavedComputer, identity: PhoneIdentity): boolean {
   return a.computer.hostDeviceId === computer.hostDeviceId && a.computer.server === computer.server && a.computer.hostKey === computer.hostKey
+    && a.computer.relayAccount?.sessionId === computer.relayAccount?.sessionId
+    && a.computer.relayAccount?.kind === computer.relayAccount?.kind
     && a.identity.deviceId === identity.deviceId && a.identity.accessToken === identity.accessToken
 }
 
@@ -231,8 +233,9 @@ export function createLinkManager(deps: LinkDeps) {
       attempt = null
       void mine.client?.close().catch(() => {})
       incompatible = false
-      set({ error: errorText(failure) })
-      if (rejected(failure)) { set({ fatal: true }); return }
+      const accountFailure = computer.relayAccount && (rejected(failure) || (failure as { code?: string })?.code === 'ACCOUNT_SESSION_ENDED')
+      set({ error: accountFailure ? t('Check this device under Relay account and sign in again if needed.') : errorText(failure) })
+      if (rejected(failure) && !computer.relayAccount) { set({ fatal: true }); return }
       schedule()
     } finally {
       if (attempt === mine) attempt = null

@@ -5,6 +5,8 @@ import { createContext } from 'react'
 export interface ComputerActions {
   /** Show pairing for another computer, keeping the current ones. */
   add: () => void
+  account: () => void
+  accountName?: string
   machines: (appearance?: {theme?: string; accent?: string}) => void
   /** Link to another saved computer now. */
   switchTo: (hostDeviceId: string) => void
@@ -13,4 +15,4 @@ export interface ComputerActions {
 }
 
 const noop = () => {}
-export const ComputersCtx = createContext<ComputerActions>({ add: noop, machines: noop, switchTo: noop, reload: noop })
+export const ComputersCtx = createContext<ComputerActions>({ add: noop, account: noop, machines: noop, switchTo: noop, reload: noop })

@@ -75,3 +75,21 @@ test('machine enrollment preserves the active team and excludes the one-use offe
   assert.deepEqual(await store.listMachines(), [])
   assert.equal((await store.loadComputer())?.hostDeviceId, team.hostDeviceId)
 })
+
+test('account revocation removes the account selection and preserves QR pairings', async () => {
+  const paired = await store.addComputer(offer('d-legacy', 'Explicit pairing'))
+  const identity = await store.loadIdentity()
+  const session = {
+    accountId: 'test-account', deviceId: 'phone-session-a', username: 'studio', token: 'test-token',
+    accountKey: 'test-key', server: paired.server, teamIdentity: identity, machineIdentity: identity,
+  }
+  await store.saveAccount(session)
+  const host = { ...paired, hostDeviceId: 'd-account', relayAccount: { sessionId: session.deviceId, kind: 'team-host' as const } }
+  await store.selectAccountComputer(host, session.deviceId)
+  assert.equal((await store.loadComputer())?.hostDeviceId, host.hostDeviceId)
+  assert.ok(!(await store.listComputers()).computers.some(computer => computer.hostDeviceId === host.hostDeviceId))
+  await store.clearAccount(session.deviceId)
+  await store.selectAccountComputer(host, session.deviceId)
+  assert.equal(await store.loadAccount(), null)
+  assert.equal((await store.loadComputer())?.hostDeviceId, paired.hostDeviceId)
+})
