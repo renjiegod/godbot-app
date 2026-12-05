@@ -1,13 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Platform } from 'react-native'
+import { AppState, Linking, Platform } from 'react-native'
 import type { RelayAccountDevice } from '../../godbot/link/index.ts'
 import { clearAccount, loadAccount, saveAccount } from '../store.ts'
 import {
-  accountError, accountStatus, listRelayDevices, revokeRelayDevice, signInToRelay,
-  type RelayAccountSession, type RelayCredentials,
+  accountError, accountStatus, cancelRelayGitHub, completeRelayGitHub, githubLoginError, listRelayDevices,
+  revokeRelayDevice, signInToRelay, startRelayGitHub,
+  type PendingGitHubLogin, type RelayAccountSession, type RelayCredentials,
 } from './relay-account.ts'
 
 const DEVICE_REFRESH_MS = 15_000
+
+// Opening GitHub backgrounds the app. Resume when the app becomes active, but
+// keep the minimum delay requested by the relay even after a quick return.
+function waitForGitHubPoll(delay: number, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    let elapsed = false
+    const finish = () => {
+      clearTimeout(timer)
+      subscription.remove()
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    const pollIfReady = () => {
+      if (elapsed && (AppState.currentState === 'active' || AppState.currentState === null)) finish()
+    }
+    const subscription = AppState.addEventListener('change', pollIfReady)
+    const timer = setTimeout(() => { elapsed = true; pollIfReady() }, delay)
+    if (signal.aborted) finish()
+    else signal.addEventListener('abort', finish, { once: true })
+  })
+}
 
 function phoneName(): string {
   const info = Platform.constants as { Manufacturer?: string; Model?: string }
@@ -20,6 +42,8 @@ export function useRelayAccount(enabled: boolean) {
   const [ready, setReady] = useState(!enabled)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [githubAuthorization, setGitHubAuthorization] = useState<{ url: string | null } | null>(null)
+  const githubLogin = useRef<AbortController | null>(null)
   const activeSession = useRef<RelayAccountSession | null>(null)
   const inFlight = useRef<Promise<void> | null>(null)
   const buttonInFlight = useRef(false)
@@ -38,6 +62,8 @@ export function useRelayAccount(enabled: boolean) {
     }).finally(() => { if (live) setReady(true) })
     return () => { live = false }
   }, [enabled, setCurrent])
+
+  useEffect(() => () => githubLogin.current?.abort(), [])
 
   const forget = useCallback(async (current: RelayAccountSession) => {
     await clearAccount(current.deviceId)
@@ -78,23 +104,82 @@ export function useRelayAccount(enabled: boolean) {
     return () => { clearInterval(interval); state.remove() }
   }, [refresh, session])
 
-  const login = (credentials: RelayCredentials) => void operate(async () => {
-    const signedIn = await signInToRelay(credentials, phoneName())
+  const persistLogin = async (signedIn: RelayAccountSession, signal?: AbortSignal): Promise<boolean> => {
     try {
-      await saveAccount(signedIn)
+      if (!signal?.aborted) await saveAccount(signedIn)
+      if (signal?.aborted) {
+        await clearAccount(signedIn.deviceId)
+        await revokeRelayDevice(signedIn, signedIn.deviceId).catch(() => {})
+        return false
+      }
     } catch (failure) {
       await revokeRelayDevice(signedIn, signedIn.deviceId).catch(() => {})
       throw failure
     }
     setDevices(null)
     setCurrent(signedIn)
+    return true
+  }
+
+  const readAfterLogin = async (signedIn: RelayAccountSession) => {
     try {
       setDevices(await listRelayDevices(signedIn))
     } catch (failure) {
       if (accountStatus(failure) === 401) await forget(signedIn)
       throw new Error(accountError(failure, true))
     }
+  }
+
+  const login = (credentials: RelayCredentials) => void operate(async () => {
+    const signedIn = await signInToRelay(credentials, phoneName())
+    await persistLogin(signedIn)
+    await readAfterLogin(signedIn)
   }, null)
+
+  const loginWithGitHub = (server: string) => {
+    if (buttonInFlight.current || activeSession.current) return
+    const controller = new AbortController()
+    githubLogin.current = controller
+    setGitHubAuthorization({ url: null })
+    void operate(async () => {
+      const { signal } = controller
+      let flow: PendingGitHubLogin | undefined
+      let saved = false
+      try {
+        flow = await startRelayGitHub(server, phoneName(), signal)
+        if (signal.aborted) return
+        setGitHubAuthorization({ url: flow.authorizationURL })
+        await Linking.openURL(flow.authorizationURL).catch(() => { throw new Error('Could not open GitHub in your browser.') })
+
+        while (!signal.aborted) {
+          const remaining = flow.expiresAt - Date.now()
+          if (remaining <= 0) throw new Error('GitHub sign-in expired. Try again.')
+          await waitForGitHubPoll(Math.min(flow.pollAfterMs, remaining), signal)
+          if (signal.aborted) return
+          if (Date.now() >= flow.expiresAt) throw new Error('GitHub sign-in expired. Try again.')
+          const signedIn = await completeRelayGitHub(flow, signal)
+          if (signedIn) {
+            saved = await persistLogin(signedIn, signal)
+            if (saved) await readAfterLogin(signedIn)
+            return
+          }
+        }
+      } catch (failure) {
+        if (!signal.aborted) throw new Error(githubLoginError(failure))
+      } finally {
+        if (!saved && flow) void cancelRelayGitHub(flow).catch(() => {})
+        githubLogin.current = null
+        setGitHubAuthorization(null)
+      }
+    }, null)
+  }
+
+  const reopenGitHub = () => {
+    if (!githubAuthorization?.url || githubLogin.current?.signal.aborted) return
+    void Linking.openURL(githubAuthorization.url).catch(() => setError('Could not open GitHub in your browser.'))
+  }
+
+  const cancelGitHub = () => { githubLogin.current?.abort() }
 
   const revoke = (id: string) => {
     if (!session) return
@@ -120,5 +205,5 @@ export function useRelayAccount(enabled: boolean) {
     }, session)
   }
 
-  return { session, devices, ready, busy, error, login, refresh, revoke, signOut }
+  return { session, devices, ready, busy, error, login, loginWithGitHub, githubAuthorization, reopenGitHub, cancelGitHub, refresh, revoke, signOut }
 }

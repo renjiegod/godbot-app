@@ -213,7 +213,7 @@ function Boot() {
   if (bootError !== null) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.main }}><Text style={{ color: p.danger }}>{bootError}</Text></View>
   if (identity === null || computer === undefined || lang === undefined || !seenReady || !relay.ready) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.main }}><ActivityIndicator color={p.accent} /></View>
   const openMachines = () => { setInitialMachine(null); setAdding(false); setOffer(null); setMachines(true) }
-  const closeAccount = () => { openFirstAccountTeam.current = false; setAccountOpen(false) }
+  const closeAccount = () => { relay.cancelGitHub(); openFirstAccountTeam.current = false; setAccountOpen(false) }
   const openAccountDevice = (row: AccountDeviceRow) => {
     const device = devices?.find(item => item.deviceId === row.id)
     if (!account || !device) return
@@ -235,6 +235,8 @@ function Boot() {
       kind: device.links.some(link => link.kind === 'team-host') ? 'workbench' : device.links.some(link => link.kind === 'computer-host') ? 'machine' : 'controller',
     })) ?? null} busy={relay.busy} error={relay.error} onClose={closeAccount}
     onLogin={credentials => { openFirstAccountTeam.current = computer === null && !machines; relay.login(credentials) }}
+    onLoginWithGitHub={server => { openFirstAccountTeam.current = computer === null && !machines; relay.loginWithGitHub(server) }}
+    githubAuthorization={relay.githubAuthorization} onReopenGitHub={relay.reopenGitHub} onCancelGitHub={relay.cancelGitHub}
     onRefresh={() => relay.refresh()} onSignOut={relay.signOut} onRevoke={relay.revoke} onOpen={openAccountDevice} /></ThemeProvider>
   if (machines && !adding) return <ThemeProvider appearance={appearance}><RemoteComputers identity={identity} initial={initialMachine}
     accountDevices={accountTargets} accountName={account?.username}
