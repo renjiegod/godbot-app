@@ -152,3 +152,15 @@ export function BoltIcon({ size = 12, color, count = 1 }: IconProps & { count?: 
     h(Path, { d: bolt }),
     count > 1 ? h(Path, { d: bolt, transform: 'translate(7.5 0)' }) : null)
 }
+export function BoardIcon({ size = 20, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 20 20', fill: 'none', stroke: use(color, p.ink2), strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Rect, { x: 2.5, y: 4, width: 15, height: 12, rx: 2 }),
+    h(Path, { d: 'M7.5 4v12M12.5 4v12' }))
+}
+export function MonitorIcon({ size = 20, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 20 20', fill: 'none', stroke: use(color, p.ink2), strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Rect, { x: 2.5, y: 3.5, width: 15, height: 10, rx: 2 }),
+    h(Path, { d: 'M7 16.5h6M10 13.5v3' }))
+}

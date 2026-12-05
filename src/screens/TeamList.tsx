@@ -6,7 +6,8 @@ import { pendingItemsOf } from '../nav/pending.ts'
 import { rosterOf, type ChatTarget, type RosterEntry, type RosterSection } from '../nav/sidebar-roster.ts'
 import { isUnread, seenVersion, subscribeSeen } from '../team/seen.ts'
 import { hostText, t } from '../ui/i18n.ts'
-import { inkColor, radius, type as typeScale, useTheme } from '../ui/tokens.ts'
+import { inkColor, radius, rgba, type as typeScale, useTheme } from '../ui/tokens.ts'
+import { IconButton } from '../ui/buttons.tsx'
 import { Avatar, RoomAvatar } from '../ui/marks.tsx'
 import { ChevronRightIcon, DotsIcon, PinMarkIcon } from '../ui/icons.tsx'
 import { workPhrase } from '../ui/phrases.ts'
@@ -92,24 +93,45 @@ export function TeamList({ onOpen, onOptions, onSection, onToggleSection, query,
       ListHeaderComponent={(
         <>
           {team?.readOnly ? <Text style={[styles.hint, { color: p.ink2 }]} accessibilityRole="alert">{hostText(team.readOnly)}</Text> : null}
-          {lead ? (
-            <View style={styles.tileWrap}>
-              <Pressable
-                accessibilityRole="button" accessibilityLabel={`${lead.name}, ${t('Main Bot')}`}
-                accessibilityState={{ selected: current?.kind === 'bot' && current.id === lead.id }}
-                onPress={() => onOpen({ kind: 'bot', id: lead.id })}
-                onLongPress={() => onOptions({ kind: 'bot', item: lead })}
-                accessibilityActions={[{ name: 'longpress', label: t('More options') }]}
-                onAccessibilityAction={() => onOptions({ kind: 'bot', item: lead })}
-                style={({ pressed }) => [styles.tile, { backgroundColor: pressed || (current?.kind === 'bot' && current.id === lead.id) ? p.active : p.hover }]}
-              >
-                <Avatar bot={lead} dark={dark} size={36} ring={p.sidebar} main
-                  working={botStatus(lead).running} waiting={botStatus(lead).attention} />
-                <Text style={[typeScale.small, { color: p.ink, fontWeight: '600' }]} numberOfLines={1}>{lead.name}</Text>
-                {lead.role ? <Text style={[styles.tileTag, { color: p.tagInk, backgroundColor: p.tagBg }]} numberOfLines={1}>{lead.role}</Text> : null}
-              </Pressable>
-            </View>
-          ) : null}
+          {lead ? (() => {
+            const leadSelected = current?.kind === 'bot' && current.id === lead.id
+            return (
+              <View style={styles.tileWrap}>
+                <Pressable
+                  accessibilityRole="button" accessibilityLabel={`${lead.name}, ${t('Main Bot')}`}
+                  accessibilityState={{ selected: leadSelected }}
+                  onPress={() => onOpen({ kind: 'bot', id: lead.id })}
+                  onLongPress={() => onOptions({ kind: 'bot', item: lead })}
+                  accessibilityActions={[{ name: 'longpress', label: t('More options') }]}
+                  onAccessibilityAction={() => onOptions({ kind: 'bot', item: lead })}
+                  style={({ pressed }) => [
+                    styles.tile,
+                    leadSelected
+                      ? { backgroundColor: rgba(p.accent, dark ? 0.16 : 0.1), borderColor: rgba(p.accent, dark ? 0.34 : 0.28) }
+                      : { backgroundColor: pressed ? p.btnTonalActive : p.card, borderColor: p.btnBorder },
+                    pressed && styles.tilePressed,
+                  ]}
+                >
+                  <Avatar bot={lead} dark={dark} size={34} ring={leadSelected ? p.sidebar : p.card} main
+                    working={botStatus(lead).running} waiting={botStatus(lead).attention} />
+                  <View style={styles.tileBody}>
+                    <Text style={[typeScale.rowName, { color: p.ink, fontWeight: '600' }]} numberOfLines={1}>{lead.name}</Text>
+                  </View>
+                  {lead.role ? (
+                    <Text
+                      style={[
+                        styles.tileTag,
+                        { color: leadSelected ? p.accent : p.tagInk, backgroundColor: leadSelected ? rgba(p.accent, dark ? 0.2 : 0.12) : p.tagBg },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {lead.role}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              </View>
+            )
+          })() : null}
           {team && query.trim() !== '' && !lead && ungrouped.length === 0 && sections.length === 0
             ? <Text style={[styles.hint, { color: p.ink3 }]}>{t('No results')}</Text> : null}
         </>
@@ -133,10 +155,9 @@ export function TeamList({ onOpen, onOptions, onSection, onToggleSection, query,
               {collapsed ? <Text style={[typeScale.caption, { color: p.ink3 }]}>{entries.length}</Text> : null}
               <StatusDot status={aggregate} />
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t('{name} actions', { name: section.name })}
-              onPress={() => onSection(section)} style={({ pressed }) => [styles.sectionOptions, pressed && { backgroundColor: p.hover }]}>
-              <DotsIcon size={18} />
-            </Pressable>
+            <IconButton label={t('{name} actions', { name: section.name })} size="sm" variant="ghost" hitSlop={4} onPress={() => onSection(section)}>
+              <DotsIcon size={18} color={p.ink2} />
+            </IconButton>
           </View>
         )
       }}
@@ -187,17 +208,18 @@ function StatusDot({ status }: { status?: Status }) {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   hint: { marginHorizontal: 16, paddingVertical: 8, fontSize: 13 },
-  tileWrap: { alignItems: 'center', paddingTop: 2, paddingBottom: 8 },
-  tile: { minWidth: 96, maxWidth: '76%', gap: 3, alignItems: 'center', borderRadius: radius.card, paddingVertical: 7, paddingHorizontal: 10 },
-  tileTag: { borderRadius: 5, paddingHorizontal: 6, fontSize: 11, lineHeight: 15 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingVertical: 5, paddingHorizontal: 8, marginHorizontal: 8, borderRadius: radius.row },
-  groupRow: { marginLeft: 16 },
+  tileWrap: { paddingHorizontal: 10, paddingTop: 2, paddingBottom: 8 },
+  tile: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 8, paddingHorizontal: 10 },
+  tileBody: { flex: 1, minWidth: 0 },
+  tilePressed: { transform: [{ scale: 0.99 }] },
+  tileTag: { flexShrink: 0, borderRadius: 5, paddingHorizontal: 6, fontSize: 11, lineHeight: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingVertical: 5, paddingHorizontal: 8, marginHorizontal: 10, borderRadius: radius.row },
+  groupRow: { marginLeft: 18 },
   rowBody: { flex: 1, minWidth: 0 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   engine: { flexShrink: 0, maxWidth: '40%', borderRadius: 4, paddingHorizontal: 4, fontSize: 10, lineHeight: 15 },
   statusDot: { width: 7, height: 7, borderRadius: 5 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', minHeight: 44, marginTop: 3, paddingHorizontal: 8 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', minHeight: 44, marginTop: 3, paddingHorizontal: 10 },
   sectionToggle: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingLeft: 6, paddingRight: 4, gap: 5, borderRadius: radius.row },
   sectionMark: { width: 3, height: 13, borderRadius: 2 },
-  sectionOptions: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.row },
 })

@@ -23,6 +23,7 @@ import { BotFailoverEditor, FailoverActivity } from './bot-failover.tsx'
 import { folderPlan, type FolderPlan, type FoldersView } from '../team/folders.ts'
 import { t } from '../ui/i18n.ts'
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon } from '../ui/icons.tsx'
+import { IconButton } from '../ui/buttons.tsx'
 import { Avatar, COLOR_PAINT, RoomAvatar } from '../ui/marks.tsx'
 import { inkColor, radius, shadow, type as typeScale, useTheme, type Palette } from '../ui/tokens.ts'
 import type { Bot, CapabilityStatus, Room, TeamState } from '../connection.ts'
@@ -439,12 +440,10 @@ function BotConnectors({ bot, team, writable, run }: { bot: Bot; team: TeamState
 }
 
 function RoundButton({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
-  const { p } = useTheme()
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6}
-      style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, backgroundColor: p.card }}>
+    <IconButton label={label} size="md" variant="tonal" hitSlop={6} onPress={onPress}>
       {children}
-    </Pressable>
+    </IconButton>
   )
 }
 

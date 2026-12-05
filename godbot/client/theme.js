@@ -43,6 +43,15 @@ export const lightTokens = {
   'nav-thumb-shadow': 'var(--bt-card-shadow)',
   'accent-soft': 'color-mix(in srgb,var(--bt-accent) 12%,var(--bt-card))',
   'danger-soft': 'color-mix(in srgb,var(--bt-danger) 10%,var(--bt-card))',
+  'btn-r-sm': '8px',
+  'btn-r': '10px',
+  'btn-r-lg': '12px',
+  'btn-fill': 'color-mix(in srgb,var(--bt-ink) 5%,transparent)',
+  'btn-fill-hover': 'color-mix(in srgb,var(--bt-ink) 10%,transparent)',
+  'btn-fill-active': 'color-mix(in srgb,var(--bt-ink) 15%,transparent)',
+  'btn-border': 'inset 0 0 0 .5px var(--bt-line)',
+  'btn-border-hover': 'inset 0 0 0 .5px var(--bt-line-2)',
+  'dock-bg': 'color-mix(in srgb,var(--bt-ink) 3.5%,var(--bt-sidebar))',
   font: 'var(--dsw-font-family,"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif)',
 }
 
@@ -64,6 +73,10 @@ export const darkTokens = {
   'tag-ink': '#c2d5df',
   'glass-shadow': '0 8px 20px -8px rgba(0,7,18,.50)',
   'card-shadow': '0 2px 5px -3px rgba(0,7,18,.40)',
+  'btn-fill': 'color-mix(in srgb,var(--bt-ink) 7%,transparent)',
+  'btn-fill-hover': 'color-mix(in srgb,var(--bt-ink) 13%,transparent)',
+  'btn-fill-active': 'color-mix(in srgb,var(--bt-ink) 18%,transparent)',
+  'dock-bg': 'color-mix(in srgb,var(--bt-ink) 4.5%,var(--bt-sidebar))',
 }
 
 const declare = (tokens) => Object.entries(tokens).map(([name, value]) => `--bt-${name}:${value};`).join('')

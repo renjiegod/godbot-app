@@ -15,7 +15,7 @@ const DARK_INK = '#141414'
 const accentInk = (accent: string) =>
   (luminance(accent) + 0.05) ** 2 > 1.05 * (luminance(DARK_INK) + 0.05) ? DARK_INK : '#ffffff'
 const channels = (hex: string) => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16))
-const rgba = (hex: string, alpha: number) =>
+export const rgba = (hex: string, alpha: number) =>
   `rgba(${channels(hex).join(',')},${alpha})`
 const mix = (base: string, tint: string, weight: number) => {
   const color = channels(tint)
@@ -40,6 +40,7 @@ export interface Palette {
   user: string; userInk: string; conversationUser: string
   tagBg: string; tagInk: string
   knob: string
+  btnTonal: string; btnTonalActive: string; btnBorder: string; dockBg: string; dangerSoft: string
   danger: string; green: string; star: string
 }
 
@@ -58,6 +59,11 @@ export function palette(dark: boolean, themeId?: string, accent?: string): Palet
     user: mode.user, userInk: mode.userText, conversationUser: mix(mode.bg, use, 0.11),
     tagBg: rgba(mode.text, dark ? 0.09 : 0.06), tagInk: rgba(mode.text, 0.58),
     knob: '#ffffff',
+    btnTonal: rgba(mode.text, dark ? 0.08 : 0.045),
+    btnTonalActive: rgba(mode.text, dark ? 0.14 : 0.09),
+    btnBorder: rgba(mode.text, dark ? 0.12 : 0.09),
+    dockBg: rgba(mode.text, dark ? 0.055 : 0.035),
+    dangerSoft: rgba('#e02135', dark ? 0.18 : 0.09),
     danger: '#e02135', green: '#00c972', star: '#ff9800',
   }
 }
@@ -95,7 +101,7 @@ export const type = {
   caption: { fontSize: 12, lineHeight: 16, fontWeight: '400' as const },
 }
 
-export const radius = { tag: 4, item: 6, input: 8, row: 10, card: 12, option: 12, dialog: 16, bubble: 18, composer: 22, composerLong: 18, pill: 999 }
+export const radius = { tag: 4, item: 6, input: 8, row: 10, buttonSm: 10, card: 12, button: 12, option: 12, dialog: 16, bubble: 18, composer: 22, composerLong: 18, pill: 999 }
 
 // Shadow levels 0-4 from the standard, mapped to iOS shadow + subtle Android elevation.
 export const shadow = (level: 0 | 1 | 2 | 3 | 4, color = '#000') => {

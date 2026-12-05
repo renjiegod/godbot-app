@@ -14,9 +14,10 @@ import { AppUpdateProvider, useAppUpdate } from '../team/app-update-context.tsx'
 import { DEMO, useTeam } from '../team/context.tsx'
 import { ErrorBoundary } from '../ui/error-boundary.tsx'
 import { hostText, t } from '../ui/i18n.ts'
-import { shadow, type as typeScale, useTheme } from '../ui/tokens.ts'
+import { radius, shadow, type as typeScale, useTheme } from '../ui/tokens.ts'
+import { IconButton } from '../ui/buttons.tsx'
 import { Avatar, RoomAvatar } from '../ui/marks.tsx'
-import { ArrowDownIcon, ChevronRightIcon, ClockIcon, FolderIcon, GearIcon, PlusIcon, SearchIcon, SidebarIcon, SideIcon } from '../ui/icons.tsx'
+import { ArrowDownIcon, BoardIcon, ChevronRightIcon, ClockIcon, FolderIcon, GearIcon, MonitorIcon, PlusIcon, SearchIcon, SidebarIcon, SideIcon } from '../ui/icons.tsx'
 import { ChatView, prefetchChat } from '../screens/Chat.tsx'
 import { chatLayout } from '../screens/chat/layout.ts'
 import { SessionsButton, SessionSheet, useSessionsAvailable } from '../screens/chat/sessions.tsx'
@@ -116,20 +117,19 @@ function DrawerContent() {
           <Image source={require('../../assets/favicon.png')} style={{ width: 22, height: 22 }} />
           <Text style={{ color: p.ink, fontSize: 16, fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>Godbot</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('New section')} disabled={!canWrite} onPress={() => setMenu({ kind: 'name' })}
-          style={[styles.round, { borderColor: p.line, opacity: canWrite ? 1 : 0.45 }]}>
-          <FolderIcon size={18} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Search')} onPress={() => setSearching(on => !on)} hitSlop={4} style={[styles.round, { borderColor: p.line, backgroundColor: p.card }]}>
-          <SearchIcon size={16} color={p.ink2} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('New')} onPress={() => setMenu({ kind: 'new' })} hitSlop={4} style={[styles.round, { borderColor: p.line, backgroundColor: p.card }]}>
+        <IconButton label={t('New section')} size="md" variant="tonal" disabled={!canWrite} onPress={() => setMenu({ kind: 'name' })}>
+          <FolderIcon size={18} color={p.ink2} />
+        </IconButton>
+        <IconButton label={t('Search')} size="md" variant="tonal" selected={searching} hitSlop={4} onPress={() => setSearching(on => !on)}>
+          <SearchIcon size={16} color={searching ? p.accent : p.ink2} />
+        </IconButton>
+        <IconButton label={t('New')} size="md" variant="tonal" hitSlop={4} onPress={() => setMenu({ kind: 'new' })}>
           <PlusIcon size={16} color={p.ink2} />
-        </Pressable>
+        </IconButton>
       </View>
       <AppUpgradeNotice onPress={() => openScreen('Settings', { screen: 'About', initial: false })} />
       {searching ? (
-        <View style={[styles.search, { backgroundColor: p.hover }]}>
+        <View style={[styles.search, { backgroundColor: p.btnTonal, borderColor: p.btnBorder }]}>
           <SearchIcon size={15} color={p.ink3} />
           <TextInput value={query} onChangeText={setQuery} placeholder={t('Search the team')} placeholderTextColor={p.ink3} autoFocus
             style={{ flex: 1, fontSize: 15, paddingVertical: 4, color: p.ink }} autoCapitalize="none" autoCorrect={false} />
@@ -150,32 +150,38 @@ function DrawerContent() {
       {menu && <SidebarMenu key={menu.kind} menu={menu} onChange={setMenu}
         onCreate={openScreen} onDetails={showDetails}
         onSectionContext={section => openScreen('Memory', { id: section.id, name: section.name, section: true })} />}
-      {!DEMO && (
-        <Pressable accessibilityRole="button" onPress={() => computers.machines(team?.prefs)}
-          style={[styles.remoteComputers, { borderTopColor: p.line }]}>
-          <Text style={[typeScale.rowName, { color: p.ink }]}>{t('Remote Access')}</Text>
-          <ChevronRightIcon size={16} color={p.ink2} />
-        </Pressable>
-      )}
+      <View style={styles.dockWrap}>
+        <View style={[styles.dock, { backgroundColor: p.dockBg, borderColor: p.btnBorder }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Work board')} onPress={() => openScreen('WorkBoard')}
+            style={({ pressed }) => [styles.dockBtn, { backgroundColor: pressed ? p.btnTonalActive : p.btnTonal, borderColor: p.btnBorder }, pressed && styles.pressed]}>
+            <BoardIcon size={18} color={p.ink2} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Automation')} onPress={() => openScreen('Automation')}
+            style={({ pressed }) => [styles.dockBtn, { backgroundColor: pressed ? p.btnTonalActive : p.btnTonal, borderColor: p.btnBorder }, pressed && styles.pressed]}>
+            <ClockIcon size={18} color={p.ink2} />
+          </Pressable>
+          {!DEMO && (
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Remote Access')} onPress={() => computers.machines(team?.prefs)}
+              style={({ pressed }) => [styles.dockBtn, { backgroundColor: pressed ? p.btnTonalActive : p.btnTonal, borderColor: p.btnBorder }, pressed && styles.pressed]}>
+              <MonitorIcon size={18} color={p.ink2} />
+            </Pressable>
+          )}
+        </View>
+      </View>
       <View style={[styles.foot, { paddingBottom: insets.bottom + 8 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Settings')} onPress={() => openScreen('Settings')} hitSlop={4} style={[styles.round, { borderColor: p.line, backgroundColor: p.card }]}>
-          <GearIcon size={18} color={p.ink2} />
-        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={[t('Godbot teams'), hostName, hostId, linkStatus].filter(Boolean).join(', ')}
-          onPress={() => openScreen('Settings', { screen: 'Computers', initial: false })} style={styles.host}>
+          onPress={() => openScreen('Settings', { screen: 'Computers', initial: false })}
+          style={({ pressed }) => [styles.hostCard, { backgroundColor: pressed ? p.btnTonalActive : p.btnTonal, borderColor: p.btnBorder }, pressed && styles.pressed]}>
           <View style={[styles.hostDot, { backgroundColor: online ? p.green : p.ink3 }]} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[typeScale.small, { color: p.ink }]} numberOfLines={1}>{hostName ?? t('Godbot teams')}</Text>
+            <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]} numberOfLines={1}>{hostName ?? t('Godbot teams')}</Text>
             <Text style={[typeScale.caption, { color: p.ink2 }]} numberOfLines={error ? 2 : 1}>{!DEMO ? [hostId, linkStatus].filter(Boolean).join(' · ') : linkStatus}</Text>
           </View>
-          <ChevronRightIcon size={14} />
+          <ChevronRightIcon size={14} color={p.ink2} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Work board')} onPress={() => openScreen('WorkBoard')}
-          style={[styles.round, { borderColor:p.line, backgroundColor:p.card }]}><Text style={{color:p.accent,fontSize:18}}>▤</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Automation')} onPress={() => openScreen('Automation')}
-          style={[styles.round, { borderColor: p.line, backgroundColor: p.card }]}>
-          <ClockIcon size={18} />
-        </Pressable>
+        <IconButton label={t('Settings')} size="lg" variant="tonal" hitSlop={4} onPress={() => openScreen('Settings')}>
+          <GearIcon size={18} color={p.ink2} />
+        </IconButton>
       </View>
     </View>
   )
@@ -217,10 +223,10 @@ function Header({ title, bot, room, bots = [], onMenu, onPill, onSide, sessions 
   return (
     <View style={{ backgroundColor: p.main }}>
     <View style={[styles.chatHeader, { paddingTop: insets.top + 4 }, conversation && styles.conversationHeader]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('Open team list')} onPress={onMenu} hitSlop={8} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+      <IconButton label={t('Open team list')} size="lg" variant="ghost" hitSlop={8} onPress={onMenu}>
         <SidebarIcon size={20} color={p.ink2} />
         {pending ? <View style={{ position: 'absolute', top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: p.accent }} /> : null}
-      </Pressable>
+      </IconButton>
       <View style={[styles.chatHeading, conversation && styles.conversationHeading]}>
         {title === '' ? null
           : bot === undefined && room === undefined ? <Text style={[typeScale.headerTitle, { color: p.ink }]} numberOfLines={1}>{title}</Text>
@@ -228,9 +234,9 @@ function Header({ title, bot, room, bots = [], onMenu, onPill, onSide, sessions 
       </View>
       {sessions}
       {onSide !== undefined ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Side chat')} onPress={onSide} hitSlop={8} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+        <IconButton label={t('Side chat')} size="lg" variant="ghost" hitSlop={8} onPress={onSide}>
           <SideIcon size={20} color={p.ink2} />
-        </Pressable>
+        </IconButton>
       ) : <View style={{ width: 44 }} />}
     </View>
     {conversation ? <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: p.line }} /> : null}
@@ -522,16 +528,18 @@ const styles = StyleSheet.create({
   conversationHeading: { alignItems: 'flex-start', paddingStart: 4 },
   conversationIdentity: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, minWidth: 0 },
   conversationTitle: { flexShrink: 1, minWidth: 0 },
-  needsRow: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, marginBottom: 4, borderRadius: 10, paddingHorizontal: 12, height: 44 },
+  needsRow: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 10, marginBottom: 4, borderRadius: 10, paddingHorizontal: 12, height: 44 },
   badge: { minWidth: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  foot: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingTop: 6 },
-  remoteComputers: { minHeight: 48, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth },
-  host: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
-  hostDot: { width: 6, height: 6, borderRadius: 3 },
-  brand: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0, gap: 5 },
-  drawerHead: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingBottom: 5 },
-  upgradeNotice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, marginHorizontal: 12, marginVertical: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
-  round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 14, marginBottom: 8, borderRadius: 10, paddingHorizontal: 10, height: 36 },
+  dockWrap: { paddingHorizontal: 10, paddingTop: 6 },
+  dock: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 5, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  dockBtn: { flex: 1, height: 38, borderRadius: radius.buttonSm, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  foot: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingTop: 8 },
+  hostCard: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.button, borderWidth: StyleSheet.hairlineWidth },
+  hostDot: { width: 7, height: 7, borderRadius: 4 },
+  brand: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0, gap: 6 },
+  drawerHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingBottom: 6 },
+  upgradeNotice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, marginHorizontal: 10, marginVertical: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
+  pressed: { transform: [{ scale: 0.97 }] },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 10, marginBottom: 8, borderRadius: radius.buttonSm, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, height: 36 },
   pill: { flexDirection: 'row', alignItems: 'center', height: 40, borderRadius: 20, paddingHorizontal: 14, borderWidth: 0.5, maxWidth: '100%', ...shadow(1) },
 })
