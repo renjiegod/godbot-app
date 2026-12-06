@@ -130,10 +130,12 @@ async function unlockIfAsked(timeout = 8_000) {
   return false
 }
 
+const waitForChat = () => waitFor(nodes => nodes.find(node => node.cls.endsWith('EditText') && /^Message /.test(node.desc || node.text || node.hint)), 'the chat to load', { timeout: 60_000 })
+
 async function relaunch() {
   shell(`am force-stop ${PACKAGE}`)
   launch()
-  await waitFor(nodes => nodes.find(node => node.cls.endsWith('EditText') && /^Message /.test(node.desc || node.text || node.hint)), 'the chat to load', { timeout: 60_000 })
+  await waitForChat()
   await sleep(800)
 }
 
@@ -215,6 +217,7 @@ async function main() {
   const { uri } = await control('/pair', {})
   openUrl(uri)
   await tapOn('the pairing confirmation', 'Pair')
+  await waitForChat()
   await relaunch()
   console.log(`✓ paired through ${info.relay}`)
 
