@@ -81,6 +81,7 @@ const MOBILE_ZH: Record<string, string> = {
   'This transfer is no longer available.': '该传输已不可用。',
   'The relay is out of storage.': '中继存储空间不足。',
   'The relay could not complete this transfer.': '中继未能完成这次传输。',
+  'The relay returned an empty transfer response.': '中继返回了空的传输响应。',
   'The device keys have changed.': '设备密钥已更改。',
   'Invalid transfer account state.': '文件传输返回的账号状态无效。',
   'Invalid transfer encoding.': '传输编码无效。',

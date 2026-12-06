@@ -364,7 +364,11 @@ export class TransferClient {
   async upload(job: TransferJob, progress: Progress): Promise<void> {
     const { id, size } = job.init
     const directory = this.outbox(id)
-    const item = await (await this.request('/init', { method: 'POST', body: job.init })).json() as TransferItem
+    const initialize = async () => (await (await this.request('/init', { method: 'POST', body: job.init })).text()).trim()
+    // Reuse the staged transfer ID if the response body was lost after initialization.
+    const result = await initialize() || await initialize()
+    if (!result) throw new Error('The relay returned an empty transfer response.')
+    const item = JSON.parse(result) as TransferItem
     const count = transferChunkCount(size)
     if (item.id !== id || !Number.isSafeInteger(item.nextChunk) || item.nextChunk < 0 || item.nextChunk > count) {
       throw new Error('Invalid transfer upload status.')
