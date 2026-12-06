@@ -24,6 +24,7 @@ import { RemoteComputers } from './src/machine/Computers.tsx'
 import { type SavedMachine } from './src/machine/model.ts'
 import { accountComputer, accountMachines, DEFAULT_RELAY } from './src/team/relay-account.ts'
 import { useRelayAccount } from './src/team/use-relay-account.ts'
+import { pruneExpiredTransferCache } from './src/team/transfers.ts'
 
 // Colors follow the computer's prefs plus the phone's light/dark mode. The
 // local appearance pref overrides the system scheme.
@@ -153,6 +154,7 @@ function Boot() {
 
   useEffect(() => {
     void loadSeen().finally(() => setSeenReady(true))
+    void pruneExpiredTransferCache().catch(() => {})
     if (DEMO) return
     Promise.all([loadIdentity(), loadComputer(), listMachines()])
       .then(([nextIdentity, saved, known]) => { setIdentity(nextIdentity); setComputer(saved ?? null); if (!saved && known.length) setMachines(true) })

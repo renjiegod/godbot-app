@@ -17,6 +17,10 @@ import {
 type TokenSession = Pick<RelayAccountSession, 'accountId' | 'deviceId' | 'server' | 'token'>
 type Progress = (bytes: number, total: number) => void
 
+const transferProfile = /^transfer\.[0-9a-f]{64}$/
+const activeDirectories = new Set<string>()
+const pendingSecrets = new Map<string, Promise<TransferSecrets>>()
+
 export interface TransferDevice extends TransferKeys {
   deviceId: string
   name: string
@@ -119,6 +123,36 @@ function privateDir(parent: Directory, name: string): Directory {
   return directory
 }
 
+async function readSecrets(scope: string): Promise<TransferSecrets> {
+  const stored = await SecureStore.getItemAsync(scope)
+  if (stored !== null) return JSON.parse(stored)
+  const secrets = newTransferSecrets()
+  await SecureStore.setItemAsync(scope, JSON.stringify(secrets))
+  return secrets
+}
+
+async function expireInbox(profile: Directory, now: number): Promise<void> {
+  const inbox = new Directory(profile, 'inbox')
+  if (!inbox.exists) return
+  for (const dir of inbox.list()) {
+    if (!(dir instanceof Directory) || !transferID.test(dir.name) || activeDirectories.has(dir.uri)) continue
+    const marker = new File(dir, 'expires')
+    // Only the app-private receive cache lives here. A file the user saved via
+    // Android's document picker is outside the profile and keeps its own lifetime.
+    const expires = marker.exists ? Number(await marker.text()) : 0
+    if (Number.isSafeInteger(expires) && expires <= now && !activeDirectories.has(dir.uri) && dir.exists) {
+      dir.delete()
+    }
+  }
+}
+
+export async function pruneExpiredTransferCache(): Promise<void> {
+  const now = Date.now()
+  for (const profile of Paths.document.list()) {
+    if (profile instanceof Directory && transferProfile.test(profile.name)) await expireInbox(profile, now)
+  }
+}
+
 function safeName(name: string): string {
   const clean = name.replace(/[\u0000-\u001f\u007f/\\]/g, '_').trim()
   if (!clean || clean === '.' || clean === '..') return 'file'
@@ -142,6 +176,7 @@ export class TransferClient {
   private readonly root: Directory
   private readonly keyScope: string
   private registered = false
+  private pruneAt = 0
   readonly keys: TransferKeys
   readonly code: string
 
@@ -158,10 +193,12 @@ export class TransferClient {
   static async open(session: TokenSession, signal: AbortSignal): Promise<TransferClient> {
     const scope = bytesToHex(sha256(new TextEncoder().encode([session.server, session.accountId, session.deviceId].join('\n'))))
     const keyScope = 'transfer.' + scope
-    const stored = await SecureStore.getItemAsync(keyScope)
-    const secrets: TransferSecrets = stored === null ? newTransferSecrets() : JSON.parse(stored)
-    if (stored === null) await SecureStore.setItemAsync(keyScope, JSON.stringify(secrets))
-    return new TransferClient(session, signal, keyScope, secrets)
+    let load = pendingSecrets.get(keyScope)
+    if (!load) {
+      load = readSecrets(keyScope).finally(() => { pendingSecrets.delete(keyScope) })
+      pendingSecrets.set(keyScope, load)
+    }
+    return new TransferClient(session, signal, keyScope, await load)
   }
 
   private async request(suffix: string, { method = 'GET', body }: RequestOptions = {}): Promise<Response> {
@@ -241,7 +278,10 @@ export class TransferClient {
     for (const directory of this.outbox().list()) {
       if (!(directory instanceof Directory) || !transferID.test(directory.name)) continue
       const record = new File(directory, 'job.json')
-      if (!record.exists) continue
+      if (!record.exists) {
+        if (!activeDirectories.has(directory.uri)) directory.delete()
+        continue
+      }
       const job = JSON.parse(await record.text()) as TransferJob
       if (job.init.id === directory.name) result.push(job)
     }
@@ -258,6 +298,7 @@ export class TransferClient {
     const envelopes: Record<string, string> = {}
     const directory = this.outbox(id)
     directory.create()
+    activeDirectories.add(directory.uri)
     try {
       for (const device of targets) envelopes[device.deviceId] = wrapTransferKey(dataKey, device, id, device.deviceId)
       envelopes[this.session.deviceId] = wrapTransferKey(dataKey, this.keys, id, this.session.deviceId)
@@ -306,7 +347,10 @@ export class TransferClient {
     } catch (error) {
       directory.delete()
       throw error
-    } finally { dataKey.fill(0) }
+    } finally {
+      activeDirectories.delete(directory.uri)
+      dataKey.fill(0)
+    }
   }
 
   async upload(job: TransferJob, progress: Progress): Promise<void> {
@@ -348,6 +392,11 @@ export class TransferClient {
   }
 
   async list(before?: string): Promise<TransferPage> {
+    const now = Date.now()
+    if (now >= this.pruneAt) {
+      this.pruneAt = now + 60_000
+      void expireInbox(this.root, now).catch(() => {})
+    }
     const query = before ? '?before=' + encodeURIComponent(before) : ''
     const page = await (await this.request('/items' + query)).json() as TransferPage
     if (!Array.isArray(page.items) || (page.nextCursor && typeof page.nextCursor !== 'string')) throw new Error('Invalid transfer list.')
@@ -356,7 +405,7 @@ export class TransferClient {
       validateID(item.senderId)
       transferChunkCount(item.size)
       if (!Array.isArray(item.targets) || !item.targets.every(device => transferID.test(device)) ||
-          typeof item.receivedBy !== 'object' || !item.receivedBy || typeof item.committedAt !== 'number' || typeof item.expiresAt !== 'number') {
+          typeof item.receivedBy !== 'object' || !item.receivedBy || !Number.isSafeInteger(item.committedAt) || !Number.isSafeInteger(item.expiresAt)) {
         throw new Error('Invalid transfer details.')
       }
     }
@@ -388,8 +437,15 @@ export class TransferClient {
     const opened = await this.openItem(item)
     if (!opened) throw new Error('Verify a device before receiving from it.')
     const { key, meta } = opened
+    let directory: Directory | undefined
     try {
-      const directory = privateDir(privateDir(this.root, 'inbox'), validateID(item.id))
+      directory = privateDir(privateDir(this.root, 'inbox'), validateID(item.id))
+      activeDirectories.add(directory.uri)
+      const expiry = new File(directory, 'expires')
+      if (!expiry.exists) {
+        expiry.create()
+        expiry.write(String(item.expiresAt))
+      }
       const final = new File(directory, 'payload')
       if (!final.exists) {
         const partial = new File(directory, 'payload.partial')
@@ -434,7 +490,10 @@ export class TransferClient {
         await this.discard('/' + item.id + '/received', { method: 'POST' })
       }
       return final
-    } finally { key.fill(0) }
+    } finally {
+      if (directory) activeDirectories.delete(directory.uri)
+      key.fill(0)
+    }
   }
 }
 

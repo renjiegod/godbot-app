@@ -61,7 +61,7 @@ export function FileTransfer({ account, onClose, onSignIn }: Props) {
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: p.main }}>
     {account
-      ? <TransferInbox key={account.deviceId} account={account} onClose={onClose} />
+      ? <TransferInbox key={JSON.stringify([account.server, account.accountId, account.deviceId])} account={account} onClose={onClose} />
       : <>
         <BackRow title={t('File Transfer')} onBack={onClose} />
         <View style={styles.content}>
@@ -145,6 +145,9 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
         }
       }
       if (!alive.current) return
+      for (const [id, row] of cache.current) {
+        if (row.item.expiresAt <= Date.now()) cache.current.delete(id)
+      }
       setRows(old => {
         if (before) {
           const merged = new Map(old.map(row => [row.item.id, row]))
