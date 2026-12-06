@@ -94,13 +94,15 @@ export function LabeledInput({ label, ...props }: React.ComponentProps<typeof Te
   )
 }
 
-export function Providers({ navigation }: any) {
+export function GodbotAgent({ navigation, route }: any) {
   const { p } = useTheme()
-  const { call, online } = useTeam()
+  const { call, online, refresh, team } = useTeam()
+  const focusedProvider = route.params?.provider as string | undefined
+  const writable = online && !team?.readOnly
   const [view, setView] = useState<ProvidersView | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(focusedProvider ?? null)
   const [adding, setAdding] = useState(false)
   const [mode, setMode] = useState<'known' | 'custom'>('known')
   const [key, setKey] = useState('')
@@ -118,9 +120,9 @@ export function Providers({ navigation }: any) {
       (f: { message?: string }) => { setLoadError(f?.message ?? String(f)) },
     ).finally(() => setLoading(false))
   }
-  useEffect(() => { load() }, [])
-  useEffect(() => { if (online && view === null) load() }, [online])
-  const apply = (task: Promise<unknown>, after?: () => void) => task.then(() => { setError(null); after?.() }, (f: { code?: string; message?: string }) => { if (f?.code !== 'unlock/canceled') setError(f?.message ?? String(f)) })
+  useEffect(() => { load() }, [call, online])
+  useEffect(() => { setOpen(focusedProvider ?? null) }, [focusedProvider])
+  const apply = (task: Promise<unknown>, after?: () => void) => task.then(() => { setError(null); refresh?.(); after?.() }, (f: { code?: string; message?: string }) => { if (f?.code !== 'unlock/canceled') setError(f?.message ?? String(f)) })
   const saveKey = (id: string) => { if (key === '') return; const next = key; setKey(''); void apply(call('provider-key', { provider: id, value: next }), () => { setSaved(id); load() }) }
   const typed = draft.typed.split(/[\s,]+/).map(s => s.trim()).filter(Boolean)
   const models = [...(found ?? []).filter(m => picked.includes(m.id)), ...typed.filter(id => !picked.includes(id)).map(id => ({ id }))]
@@ -144,11 +146,12 @@ export function Providers({ navigation }: any) {
   const addCustom = () => { if (!ready) return; void apply(call('provider-add', { custom: true, provider: draft.provider.trim(), name: draft.name, baseURL: draft.baseURL, api: draft.api || (view?.protocols ?? [])[0], key: draft.key, models }), () => { setAdding(false); setFound(null); setPicked([]); setDraft({ provider: '', name: '', baseURL: '', api: '', key: '', typed: '' }); load() }) }
   return (
     <Screen>
-      <Back title={t('Model providers')} onBack={() => navigation.goBack()} />
+      <Back title="Godbot" onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-        {view?.available === false ? <Text style={[typeScale.small, { color: p.ink3, margin: 18 }]}>{t('This DSH cannot set up model providers.')}</Text> : null}
         {error ? <Text style={[typeScale.small, { color: p.danger, margin: 18 }]}>{error}</Text> : null}
-        {view === null && loadError !== null ? (
+        {view?.available === false ? (
+          <Text style={[typeScale.small, { color: p.ink3, margin: 18 }]}>{t('This computer does not support setting up model providers.')}</Text>
+        ) : view === null && loadError !== null ? (
           <View style={{ margin: 18, gap: 10 }}>
             <Text style={[typeScale.small, { color: p.danger }]}>{loadError}</Text>
             <Pressable accessibilityRole="button" onPress={load} style={[styles.smallBtn, { backgroundColor: p.accent, alignSelf: 'flex-start' }]}>
@@ -175,7 +178,7 @@ export function Providers({ navigation }: any) {
               </Pressable>
               {open === provider.id ? (
                 <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
-                  {keyEditable(provider.key) && provider.key ? (
+                  {writable && keyEditable(provider.key) && provider.key ? (
                     <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
                       <Text style={[typeScale.small, { color: p.ink3, marginBottom: 6 }]}>{provider.key.configured ? t('Replace the API key') : t('API key')}</Text>
                       <TextInput style={[typeScale.settingsRow, { color: p.ink, borderWidth: 1, borderColor: p.line, borderRadius: 10, paddingHorizontal: 12, minHeight: 40, paddingVertical: 6 }]} value={key} onChangeText={setKey} placeholder={t('{provider} API key', { provider: provider.name })} placeholderTextColor={p.ink3} autoCapitalize="none" autoCorrect={false} secureTextEntry />
@@ -198,7 +201,7 @@ export function Providers({ navigation }: any) {
                       <Text style={[typeScale.small, { color: p.ink2 }]}>{provider.models.slice(0, 4).map(m => m.name ?? m.id).join(' · ')}{provider.models.length > 4 ? t(' and {count} more', { count: provider.models.length - 4 }) : ''}</Text>
                     </View>
                   ) : null}
-                  {provider.removable === true ? (
+                  {writable && provider.removable === true ? (
                     confirm === provider.id ? (
                       <View style={[styles.row, { justifyContent: 'flex-end', gap: 12 }]}>
                         <Text style={[typeScale.small, { color: p.ink2, flex: 1 }]}>{t('Remove {name}? Bots on its models need another model.', { name: provider.name })}</Text>
@@ -212,7 +215,7 @@ export function Providers({ navigation }: any) {
             </View>
           ))}
         </Section>
-        {adding ? (
+        {!writable ? null : adding ? (
           <Section label={t('Add a provider')}>
             <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
               <View style={[styles.segRow, { borderColor: p.line }]}>

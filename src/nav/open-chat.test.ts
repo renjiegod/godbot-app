@@ -5,7 +5,7 @@ import { activeChatTarget, openChat } from './open-chat.ts'
 import type { ChatTarget } from './sidebar-roster.ts'
 
 const ROUTE_NAMES = ['Chat', 'BotDetails', 'SharedCapabilities', 'GroupDetails', 'GroupSettings', 'Memory', 'Settings', 'Needs', 'NewBot', 'NewGroup']
-const SETTINGS_NAMES = ['SettingsHome', 'Computers', 'Providers']
+const SETTINGS_NAMES = ['SettingsHome', 'Computers', 'LocalAgents', 'GodbotAgent']
 const OPTIONS = {
   routeNames: ROUTE_NAMES,
   routeParamList: {},
@@ -80,7 +80,7 @@ test('openChat pops pushed details screens and nested Settings sheets back to th
   assert.equal(container.getState().routes.length, 1)
   assert.deepEqual(activeChatTarget(container.getState()), { kind: 'room', id: 'r-team' })
 
-  container.openSettingsSubpage('Providers')
+  container.openSettingsSubpage('GodbotAgent')
   assert.equal(container.getState().routes.at(-1)?.name, 'Settings')
   openChat(container, { kind: 'bot', id: 'b-writer' })
   assert.equal(container.getState().routes.length, 1)

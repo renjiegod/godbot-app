@@ -31,7 +31,8 @@ import { Automation } from '../screens/automation.tsx'
 import { boardCommentTarget } from '../team/work-board-link.ts'
 import { WorkBoardScreen } from '../screens/work-board.tsx'
 import { BotDetails, NewBot, NewGroup, GroupDetails, GroupSettings, Memory, Folder, Usage, Computers, Secrets } from '../screens/manage.tsx'
-import { Providers, Connectors, Capabilities, TeamUsage, Location, Diagnostics, About } from '../screens/settings-pages.tsx'
+import { GodbotAgent, Connectors, Capabilities, TeamUsage, Location, Diagnostics, About } from '../screens/settings-pages.tsx'
+import { LocalAgents } from '../screens/local-agents.tsx'
 import { WorkbenchMaintenance } from '../screens/workbench-maintenance.tsx'
 import { LocalAgentUsage } from '../screens/local-agent-usage.tsx'
 import { Side } from '../screens/side.tsx'
@@ -362,7 +363,8 @@ function SettingsSheet() {
         <SettingsStack.Screen name="SettingsHome" component={SettingsHome} />
         <SettingsStack.Screen name="Computers" component={Computers} />
         <SettingsStack.Screen name="Secrets" component={Secrets} />
-        <SettingsStack.Screen name="Providers" component={Providers} />
+        <SettingsStack.Screen name="LocalAgents" component={LocalAgents} />
+        <SettingsStack.Screen name="GodbotAgent" component={GodbotAgent} />
         <SettingsStack.Screen name="Connectors" component={Connectors} />
         <SettingsStack.Screen name="Capabilities" component={Capabilities} />
         <SettingsStack.Screen name="TeamUsage" component={TeamUsage} />

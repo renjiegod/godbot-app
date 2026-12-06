@@ -140,7 +140,7 @@ export function Settings({ navigation }: { navigation?: any }) {
       </Section>
       {/* The desktop settings pages, in the desktop's order. */}
       <Section label={t('Team')}>
-        <Row label={t('Models')} onPress={() => navigation?.navigate('Providers')} />
+        <Row label={t('Local agents')} onPress={() => navigation?.navigate('LocalAgents')} />
         <Row label={t('Connectors')} onPress={() => navigation?.navigate('Connectors')} />
         <Row label={t('Capabilities')} onPress={() => navigation?.navigate('Capabilities')} />
         <Row label={t('Usage')} onPress={() => navigation?.navigate('TeamUsage')} />

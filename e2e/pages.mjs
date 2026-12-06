@@ -5,6 +5,7 @@
 //   GODBOT_E2E_CONTROL   the test computer's control server (default http://127.0.0.1:47781):
 //                        GET /info, POST /pair -> {uri}, POST /channel {endpoint, payload}
 //   GODBOT_E2E_APK       the APK to install (default: the release build)
+//   GODBOT_E2E_WEB_PROVIDER   optional provider ID created in the Web UI for the providers check
 //   ANDROID_SERIAL       the emulator
 //   --only a,b           run only these pages
 //
@@ -129,10 +130,12 @@ async function unlockIfAsked(timeout = 8_000) {
   return false
 }
 
+const waitForChat = () => waitFor(nodes => nodes.find(node => node.cls.endsWith('EditText') && /^Message /.test(node.desc || node.text || node.hint)), 'the chat to load', { timeout: 60_000 })
+
 async function relaunch() {
   shell(`am force-stop ${PACKAGE}`)
   launch()
-  await waitFor(nodes => nodes.find(node => node.cls.endsWith('EditText') && /^Message /.test(node.desc || node.text || node.hint)), 'the chat to load', { timeout: 60_000 })
+  await waitForChat()
   await sleep(800)
 }
 
@@ -214,6 +217,7 @@ async function main() {
   const { uri } = await control('/pair', {})
   openUrl(uri)
   await tapOn('the pairing confirmation', 'Pair')
+  await waitForChat()
   await relaunch()
   console.log(`✓ paired through ${info.relay}`)
 
@@ -610,12 +614,32 @@ async function main() {
     // (`key: null`) and `provider-key` refuses it. So: add with a key, remove the key, type
     // a new one, remove the provider (which drops its stored key too).
     const id = `e2e-${TAG}`
+    const existingWebId = process.env.GODBOT_E2E_WEB_PROVIDER
+    const webId = existingWebId ?? `e2e-web-${TAG}`
+    const webName = `Workbench ${TAG}`
+    const webModel = `web-model-${TAG}`
     const providers = () => channel('providers')
     const mine = view => view.providers.find(provider => provider.id === id)
-    await openSettingsPage('Models')
-    await wait('the providers page', 'Add a provider')
-    r.read = `providers (${(await providers()).providers.length} set up)`
-    await tapOn('Add a provider', 'Add a provider')
+    if (existingWebId === undefined) {
+      await channel('provider-add', {
+        custom: true, provider: webId, name: webName, baseURL: 'http://127.0.0.1:9/v1', api: 'openai-completions',
+        key: 'e2e-web-key', models: [{ id: webModel }],
+      })
+    }
+    try {
+      const web = (await providers()).providers.find(provider => provider.id === webId)
+      const webModelName = web?.models[0]?.name ?? web?.models[0]?.id
+      if (!web?.name || !webModelName) throw new Error(`The workbench provider ${webId} has no model to read back`)
+      await openSettingsPage('Local agents')
+      await tapOn('the Godbot agent', 'Godbot')
+      tap(await scrollTo(nodes => find(nodes, web.name), 'the workbench provider'))
+      await wait('the model set by the workbench', webModelName)
+      await tapOn('the workbench provider', web.name)
+      r.read = `Android shows ${web.name} and ${webModelName} from the workbench`
+    } finally {
+      if (existingWebId === undefined) await channel('provider-remove', { provider: webId })
+    }
+    tap(await scrollTo(nodes => find(nodes, 'Add a provider'), 'Add a provider'))
     await tapOn('Custom API', 'Custom API')
     await fill('provider name', /^Provider name$/, 'E2E Provider')
     await fill('base URL', /^API base URL$/, 'http://127.0.0.1:9/v1')

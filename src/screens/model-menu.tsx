@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View, type Gest
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Bot, ModelOption, TeamState } from '../connection.ts'
 import { useTeam } from '../team/context.tsx'
-import { isLocalModel, modelRoute, modelsForBot } from '../team/bot-details.ts'
+import { agentForModel, GODBOT_BUILTIN, isLocalModel, modelRoute, modelsForAgent, modelsForBot } from '../team/bot-details.ts'
 import { EFFORT_NAMES, SPEED_NAMES, boltsOf, shownOptions, shownValue, speedOf, type Picks } from '../team/model-options.ts'
 import { t } from '../ui/i18n.ts'
 import { BoltIcon, CheckIcon, ChevronRightIcon } from '../ui/icons.tsx'
@@ -180,13 +180,13 @@ function ModelGroups({ models, current, fallback, onPick }: { models: Model[]; c
 
 // A model picker for a Bot that does not exist yet (Create new Bot): the same trigger
 // and sheet as a Bot's model menu, without the thinking level.
-export function ModelPicker({ current, onPick, hostedOnly }: { current?: string; onPick: (ref: string) => void; hostedOnly?: boolean }) {
+export function ModelPicker({ current, onPick, agentRoute }: { current?: string; onPick: (ref: string) => void; agentRoute: string }) {
   const { p } = useTheme()
   const { team } = useTeam()
   const [open, setOpen] = useState(false)
   const insets = useSafeAreaInsets()
   const catalog = (team?.models ?? []) as Model[]
-  const models = hostedOnly ? modelsForBot(catalog) : catalog
+  const models = modelsForAgent(catalog, agentRoute)
   const model = models.find(item => item.ref === current)
   return (
     <>
@@ -280,6 +280,7 @@ export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onMan
   const insets = useSafeAreaInsets()
   const catalog = (team?.models ?? []) as Model[]
   const model = modelOf(bot, catalog)
+  const route = agentForModel(model?.ref)
   const models = modelsForBot(catalog, model?.ref)
   const local = isLocalModel(model?.ref)
   const { reasoning, options } = useModelTraits(model?.ref, catalog)
@@ -342,7 +343,7 @@ export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onMan
             <ModelGroups models={models} current={model?.ref} fallback={team?.defaultModel} onPick={ref => { if (ref !== bot.model) void save({ model: ref }) }} />
           </View>
           {reading ? <Text style={[typeScale.caption, styles.feedback, { color: p.ink3 }]}>{t('Reading models…')}</Text> : null}
-          {!reading && models.length === 0 ? <Text style={[typeScale.caption, styles.feedback, { color: p.ink3 }]}>{t('No models are set up in DeepSeek Harness yet.')}</Text> : null}
+          {!reading && models.length === 0 ? <Text style={[typeScale.caption, styles.feedback, { color: p.ink3 }]}>{t('No models are set up for this agent yet.')}</Text> : null}
           {error ? <Text accessibilityRole="alert" style={[typeScale.caption, styles.feedback, { color: p.danger }]}>{error}</Text> : null}
           {model && (reasoning?.efforts?.length ?? 0) > 0 && !readOnly ? (
             <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line, marginTop: 6 }}>
@@ -355,9 +356,9 @@ export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onMan
               <ModelOptionsSection options={options} picks={bot.modelOptions} disabled={writing} onPick={(id, value) => void save({ modelOptions: { [id]: value } })} />
             </View>
           ) : null}
-          {local || readOnly ? null : <Pressable accessibilityRole="button" onPress={() => { setOpen(false); onManage() }}
+          {route !== GODBOT_BUILTIN || readOnly ? null : <Pressable accessibilityRole="button" onPress={() => { setOpen(false); onManage() }}
             style={[styles.row, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }]}>
-            <Text style={[typeScale.settingsRow, { color: p.ink, flex: 1 }]}>{t('Models and providers…')}</Text>
+            <Text style={[typeScale.settingsRow, { color: p.ink, flex: 1 }]}>{t('Configure model providers')}</Text>
             <ChevronRightIcon color={p.ink3} />
           </Pressable>}
         </View>
