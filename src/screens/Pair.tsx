@@ -13,9 +13,9 @@ import { previewPairing, type PairingPreview } from '../team/pairing-link.ts'
 import { t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 
-export function Pair({ identity, offer, machineEntry = false, accountName, onAccount, onPaired, onMachine, onMachines, onCancel }: {
+export function Pair({ identity, offer, machineEntry = false, accountName, onAccount, onPaired, onMachine, onMachines, onTransfers, onCancel }: {
   identity: PhoneIdentity; offer?: string | null; machineEntry?: boolean; accountName?: string; onAccount: () => void
-  onPaired: (computer: SavedComputer) => void; onCancel?: () => void; onMachine: (machine: SavedMachine) => void; onMachines?: () => void
+  onPaired: (computer: SavedComputer) => void; onCancel?: () => void; onMachine: (machine: SavedMachine) => void; onMachines?: () => void; onTransfers: () => void
 }) {
   const { p } = useTheme()
   const insets = useSafeAreaInsets()
@@ -135,6 +135,9 @@ export function Pair({ identity, offer, machineEntry = false, accountName, onAcc
         {busy ? <ActivityIndicator style={{ marginTop: 20 }} color={p.accent} /> : null}
         {error ? <Text style={[typeScale.settingsRow, { color: p.danger, marginTop: 12, textAlign: 'center' }]} accessibilityRole="alert">{t(error)}</Text> : null}
         {!machineEntry && onMachines && <Pressable accessibilityRole="button" onPress={onMachines} disabled={busy} style={{minHeight:48,justifyContent:"center"}}><Text style={{color:p.accent}}>{t('Remote Access')}</Text></Pressable>}
+        {!machineEntry && <Pressable accessibilityRole="button" onPress={onTransfers} disabled={busy} style={{ minHeight: 48, justifyContent: 'center' }}>
+          <Text style={{ color: p.accent }}>{t('File Transfer')}</Text>
+        </Pressable>}
         {onCancel !== undefined ? (
           <Pressable accessibilityRole="button" onPress={onCancel} hitSlop={8} style={{ marginTop: 20, minHeight: 44, justifyContent: 'center' }}>
             <Text style={[typeScale.settingsRow, { color: p.ink2 }]}>{t('Cancel')}</Text>

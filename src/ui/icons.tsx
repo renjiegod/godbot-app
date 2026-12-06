@@ -164,3 +164,9 @@ export function MonitorIcon({ size = 20, color }: IconProps) {
     h(Rect, { x: 2.5, y: 3.5, width: 15, height: 10, rx: 2 }),
     h(Path, { d: 'M7 16.5h6M10 13.5v3' }))
 }
+
+export function TransferIcon({ size = 20, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 20 20', fill: 'none', stroke: use(color, p.ink2), strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Path, { d: 'M3 6.5h13m-3-3 3 3-3 3M17 13.5H4m3 3-3-3 3-3' }))
+}

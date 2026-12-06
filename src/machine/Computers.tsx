@@ -34,6 +34,7 @@ export function RemoteComputers({
   accountDevices,
   accountName,
   onAccount,
+  onTransfers,
   onPair,
   onSession,
   onBack,
@@ -43,6 +44,7 @@ export function RemoteComputers({
   accountDevices: SavedMachine[]
   accountName?: string
   onAccount: () => void
+  onTransfers: () => void
   onSession: (active: boolean) => void
   onPair: () => void
   onBack: () => void
@@ -241,6 +243,7 @@ export function RemoteComputers({
         <ScrollView contentContainerStyle={{ padding: 18, gap: 12 }}>
           <Text style={[typeScale.largeTitle, { color: p.ink }]}>{t('Devices')}</Text>
           <Action label={accountName ? 'Relay account' : 'Sign in to relay account'} onPress={onAccount} />
+          <Action label="File Transfer" onPress={onTransfers} />
           {!items.length ? (
             <View style={{ padding: 18, backgroundColor: p.card, borderRadius: 12, gap: 10 }}>
               <Text style={{ color: p.cardInk, fontWeight: '600' }}>{t(accountName ? 'No remote access devices on this account' : 'No paired devices')}</Text>

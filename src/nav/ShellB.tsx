@@ -17,7 +17,7 @@ import { hostText, t } from '../ui/i18n.ts'
 import { radius, shadow, type as typeScale, useTheme } from '../ui/tokens.ts'
 import { IconButton } from '../ui/buttons.tsx'
 import { Avatar, RoomAvatar } from '../ui/marks.tsx'
-import { ArrowDownIcon, BoardIcon, ChevronRightIcon, ClockIcon, FolderIcon, GearIcon, MonitorIcon, PlusIcon, SearchIcon, SidebarIcon, SideIcon } from '../ui/icons.tsx'
+import { ArrowDownIcon, BoardIcon, ChevronRightIcon, ClockIcon, FolderIcon, GearIcon, MonitorIcon, PlusIcon, SearchIcon, SidebarIcon, SideIcon, TransferIcon } from '../ui/icons.tsx'
 import { ChatView, prefetchChat } from '../screens/Chat.tsx'
 import { chatLayout } from '../screens/chat/layout.ts'
 import { SessionsButton, SessionSheet, useSessionsAvailable } from '../screens/chat/sessions.tsx'
@@ -160,6 +160,12 @@ function DrawerContent() {
             style={({ pressed }) => [styles.dockBtn, { backgroundColor: pressed ? p.btnTonalActive : p.btnTonal, borderColor: p.btnBorder }, pressed && styles.pressed]}>
             <ClockIcon size={18} color={p.ink2} />
           </Pressable>
+          {!DEMO && (
+            <Pressable accessibilityRole="button" accessibilityLabel={t('File Transfer')} onPress={() => { drawer.close(); computers.transfers() }}
+              style={({ pressed }) => [styles.dockBtn, { backgroundColor: pressed ? p.btnTonalActive : p.btnTonal, borderColor: p.btnBorder }, pressed && styles.pressed]}>
+              <TransferIcon size={18} color={p.ink2} />
+            </Pressable>
+          )}
           {!DEMO && (
             <Pressable accessibilityRole="button" accessibilityLabel={t('Remote Access')} onPress={() => computers.machines(team?.prefs)}
               style={({ pressed }) => [styles.dockBtn, { backgroundColor: pressed ? p.btnTonalActive : p.btnTonal, borderColor: p.btnBorder }, pressed && styles.pressed]}>

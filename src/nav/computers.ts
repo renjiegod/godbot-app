@@ -6,6 +6,7 @@ export interface ComputerActions {
   /** Show pairing for another computer, keeping the current ones. */
   add: () => void
   account: () => void
+  transfers: () => void
   accountName?: string
   machines: (appearance?: {theme?: string; accent?: string}) => void
   /** Link to another saved computer now. */
@@ -15,4 +16,4 @@ export interface ComputerActions {
 }
 
 const noop = () => {}
-export const ComputersCtx = createContext<ComputerActions>({ add: noop, account: noop, machines: noop, switchTo: noop, reload: noop })
+export const ComputersCtx = createContext<ComputerActions>({ add: noop, account: noop, transfers: noop, machines: noop, switchTo: noop, reload: noop })
