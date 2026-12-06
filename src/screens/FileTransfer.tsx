@@ -79,6 +79,7 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
   const [trusted, setTrusted] = useState<TransferDevice[]>([])
   const [target, setTarget] = useState<Target>('all')
   const [rows, setRows] = useState<VisibleItem[]>([])
+  const [localReceipts, setLocalReceipts] = useState<Set<string>>(() => new Set())
   const [jobs, setJobs] = useState<TransferJob[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -245,6 +246,7 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
     if (!client || !meta) return
     void run('Downloading…', async () => {
       const file = await client.receive(row.item, progress('Downloading…'))
+      setLocalReceipts(previous => new Set(previous).add(row.item.id))
       const directory = await Directory.pickDirectoryAsync().catch(() => null)
       if (directory) {
         setPhase({ label: 'Saving file…', bytes: 0, total: 0 })
@@ -340,7 +342,7 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
           {outgoing ? <>
             <Text style={[typeScale.small, { color: p.ink2 }]}>{t('Received {count}/{total}', { count, total: item.targets.length })}</Text>
             <Text style={[typeScale.small, { color: p.ink2 }]}>{item.targets.map(id => deviceName(id) + ' · ' + t(item.receivedBy[id] ? 'Received' : 'Waiting to receive')).join('\n')}</Text>
-          </> : <Text style={[typeScale.small, { color: p.ink2 }]}>{t(item.receivedBy[account.deviceId] || row.text !== undefined ? 'Received' : 'Ready to receive')}</Text>}
+          </> : <Text style={[typeScale.small, { color: p.ink2 }]}>{t(item.receivedBy[account.deviceId] || localReceipts.has(item.id) || row.text !== undefined ? 'Received' : 'Ready to receive')}</Text>}
           <Text style={[typeScale.small, { color: p.ink2 }]}>{expired ? t('Expired') : t('Expires {date}', { date: displayDate(item.expiresAt) })}</Text>
           <View style={styles.actions}>
             {row.text !== undefined && <Action label={t('Copy')} onPress={() => void Clipboard.setStringAsync(row.text!).catch(failure => setError(errorMessage(failure)))} />}
