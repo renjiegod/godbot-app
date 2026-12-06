@@ -12,7 +12,9 @@ import type { useTheme } from '../../ui/tokens.ts'
 type Palette = ReturnType<typeof useTheme>['p']
 const message = (failure: unknown) => (failure as { message?: string })?.message ?? String(failure)
 
-export function LocalSignIn({ botId, botName, route, agent, p }: { botId: string; botName: string; route: string; agent: string; p: Palette }) {
+export function LocalSignIn({ botId, botName, onSignedIn, route, agent, p }: {
+  botId?: string; botName?: string; onSignedIn?: () => void; route: string; agent: string; p: Palette
+}) {
   const { call } = useTeam()
   const [view, setView] = useState<LoginView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -73,8 +75,9 @@ export function LocalSignIn({ botId, botName, route, agent, p }: { botId: string
   useEffect(() => {
     if (view?.state !== 'done' || resumed.current) return
     resumed.current = true
-    void call('resume', { botId }).catch(() => {})
-  }, [view?.state, botId, call])
+    if (botId !== undefined) void call('resume', { botId }).catch(() => {})
+    onSignedIn?.()
+  }, [view?.state, botId, call, onSignedIn])
 
   const act = async (endpoint: string, payload: Record<string, unknown> = {}) => {
     if (view === null) return false
@@ -152,7 +155,9 @@ export function LocalSignIn({ botId, botName, route, agent, p }: { botId: string
         <Text style={[styles.small, { color: p.ink2 }]}>{t('{agent} signs in in a terminal: sign it in from Godbot on the computer.', { agent })}</Text>
       ) : null}
       {step.kind === 'done' ? (
-        <Text testID="local-sign-in-done" style={[styles.small, { color: p.ink }]}>{t('{agent} is signed in. {bot} goes on with its answer.', { agent, bot: botName })}</Text>
+        <Text testID="local-sign-in-done" style={[styles.small, { color: p.ink }]}>{botName === undefined
+          ? t('{agent} is signed in.', { agent })
+          : t('{agent} is signed in. {bot} goes on with its answer.', { agent, bot: botName })}</Text>
       ) : null}
       {step.kind === 'failed' ? (
         <View style={{ gap: 2 }}>

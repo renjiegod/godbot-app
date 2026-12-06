@@ -55,10 +55,19 @@ export function botPrivacyBlock(bot: Bot, team: TeamState | null): string | unde
 
 export const modelRoute = (ref?: string) => ref?.split('/')[0] ?? ''
 export const isLocalModel = (ref?: string) => modelRoute(ref).startsWith('local-')
+export const isRemoteAgent = (route: string) => route.startsWith('ag-ui-') || route === 'remote-agent'
+export const GODBOT_BUILTIN = 'godbot-builtin'
+
+export function agentForModel(ref?: string): string {
+  const route = modelRoute(ref)
+  return isLocalModel(route) || isRemoteAgent(route) ? route : GODBOT_BUILTIN
+}
+
+export function modelsForAgent<T extends { ref: string }>(models: T[], route: string): T[] {
+  return models.filter(model => agentForModel(model.ref) === route)
+}
 
 // A model pick stays within its execution engine. The settings flow changes engines.
 export function modelsForBot<T extends { ref: string }>(models: T[], ref?: string): T[] {
-  return isLocalModel(ref)
-    ? models.filter(model => modelRoute(model.ref) === modelRoute(ref))
-    : models.filter(model => !isLocalModel(model.ref))
+  return modelsForAgent(models, agentForModel(ref))
 }
