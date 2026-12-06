@@ -1,5 +1,5 @@
 // Modified for Godbot. See NOTICE.
-import { Children, Fragment, useEffect, useRef, useState } from 'react'
+import { Children, Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -11,9 +11,9 @@ import { useTeam } from '../team/context.tsx'
 import { keyEditable, keyOutside, keyState, type ProviderKey } from '../team/provider-key.ts'
 import { useAppUpdate, type AppUpdateCheck } from '../team/app-update-context.tsx'
 import { currentVersionName, useAppUpdateDownload, type AppUpdateDownload } from '../team/app-update-run.ts'
-import { canInstall, pluginUpdateText, UPDATE_MODES, waitingText, type PluginUpdate, type UpdateMode } from '../team/plugin-update.ts'
+import { activeWorkText, canInstall, pluginUpdateText, restartReadback, type PendingRestart, UPDATE_MODES, waitingText, type PluginUpdate, type UpdateMode } from '../team/plugin-update.ts'
 import { debugPush } from '../team/push-receive.ts'
-import { t } from '../ui/i18n.ts'
+import { hostText, t } from '../ui/i18n.ts'
 import { ChevronLeftIcon, ChevronRightIcon } from '../ui/icons.tsx'
 import { radius, shadow, type as typeScale, useTheme } from '../ui/tokens.ts'
 
@@ -725,32 +725,127 @@ export function Location({ navigation }: any) {
   )
 }
 
-export function Updates({ navigation }: any) {
+function ComputerUpdateSettings() {
   const { p } = useTheme()
-  const { call } = useTeam()
+  const { call, computer, online, hello, team } = useTeam()
+  const focused = useIsFocused()
+  const boot = hello?.boot
   const [update, setUpdate] = useState<PluginUpdate | null>(null)
   const [dsh, setDsh] = useState<{ current?: string; phase?: string; latest?: string; installed?: string; verified?: string; available?: boolean; blockedBy?: string; error?: string } | null>(null)
-  // diagnostics.report: { facts, entries: [{ time, level, source, text }], total }
-  const [diag, setDiag] = useState<{ total?: number; entries?: { text?: string }[] } | null>(null)
-  const [log, setLog] = useState<string[] | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [pending, setPending] = useState<PendingRestart | null>(null)
+  const [timedOut, setTimedOut] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [modeError, setModeError] = useState<string | null>(null)
-  const [diagError, setDiagError] = useState<string | null>(null)
-  const check = (fresh = false) => { setBusy(true); void call('update-check', fresh ? { fresh: true } : {}).then(v => { const r = v as { update?: PluginUpdate; dsh?: typeof dsh } | PluginUpdate; setUpdate((r as { update?: PluginUpdate }).update ?? (r as PluginUpdate)); setDsh((r as { dsh?: typeof dsh }).dsh ?? null) }).catch(() => {}).finally(() => setBusy(false)) }
+  const reading = useRef(false)
+  const sequence = useRef(0)
+  const submitting = useRef(false)
+  const mounted = useRef(true)
   useEffect(() => {
-    check()
-    void call('diagnostics').then(v => setDiag(v as typeof diag)).catch(() => {})
+    mounted.current = true
+    return () => { mounted.current = false }
   }, [])
-  // A download in progress reports its progress; ask again while it runs.
+
+  const check = useCallback(async (fresh = false, afterAction = false) => {
+    if (!online || !focused || (reading.current && !fresh && !afterAction)) return
+    const request = ++sequence.current
+    reading.current = true
+    try {
+      const value = await call('update-check', fresh ? { fresh: true } : {}) as PluginUpdate & { update?: PluginUpdate; dsh?: typeof dsh }
+      if (sequence.current !== request) return
+      setUpdate(value.update ?? value)
+      setDsh(value.dsh ?? null)
+      if (fresh) setError(null)
+    } catch (failure) {
+      if (sequence.current === request) setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      if (sequence.current === request) reading.current = false
+    }
+  }, [call, online, focused])
+
   useEffect(() => {
-    if (update?.phase !== 'downloading' && update?.phase !== 'installing') return
-    const timer = setInterval(() => check(), 2000)
+    void check()
+    return () => { sequence.current++; reading.current = false }
+  }, [boot, check])
+
+  const restarting = update?.restart?.phase === 'restarting'
+  const polling = (pending !== null && !timedOut) || restarting || update?.checking || update?.phase === 'downloading' ||
+    update?.phase === 'installing' || (update?.source === 'archive' && update.phase === 'installed') || !!activeWorkText(update?.restart) || update?.restart?.phase === 'waiting'
+  useEffect(() => {
+    if (!online || !focused || !polling) return
+    const timer = setInterval(() => { void check() }, 2000)
     return () => clearInterval(timer)
-  }, [update?.phase])
-  const setMode = (mode: UpdateMode) => {
-    setModeError(null)
-    void call('update-settings', { mode }).then(v => setUpdate(prev => ({ ...prev, ...(v as PluginUpdate) })), (f: Error) => setModeError(f?.message ?? String(f)))
+  }, [online, focused, polling, check])
+  useEffect(() => {
+    if (!pending) return
+    const timer = setTimeout(() => setTimedOut(true), 60000)
+    return () => clearTimeout(timer)
+  }, [pending])
+  useEffect(() => {
+    if (!online || !pending) return
+    const outcome = restartReadback(pending, boot, update)
+    if (outcome) {
+      setPending(null)
+      setMessage(outcome)
+      setError(null)
+    } else if (update?.restart?.boot === pending.boot && update.restart.error) {
+      setPending(null)
+      setError(hostText(update.restart.error))
+    }
+  }, [online, pending, boot, update])
+
+  const supported = hello?.capabilities.includes('host-maintenance-v1') === true
+  const currentBoot = !!boot && boot === update?.restart?.boot
+  const active = activeWorkText(update?.restart)
+  const locked = !online || busy || restarting || (pending !== null && !timedOut)
+  const writable = !locked && !team?.readOnly
+  const action = async (endpoint: string, payload: unknown, restart?: PendingRestart) => {
+    if (!mounted.current || submitting.current || !writable) return
+    submitting.current = true
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const value = await call(endpoint, payload)
+      if (!mounted.current) return
+      if (restart) {
+        const receipt = value as PluginUpdate['restart']
+        if (receipt?.boot === restart.boot) setUpdate(prev => prev && ({ ...prev, restart: receipt }))
+        setTimedOut(false)
+        setPending(restart)
+      }
+      else if (endpoint === 'update-install' && update?.source === 'archive') setMessage(t('Update requested. Godbot will install it when idle.'))
+      await check(false, true)
+    } catch (failure) {
+      if (!mounted.current) return
+      const code = (failure as { code?: string })?.code ?? ''
+      if (code === 'unlock/canceled') return
+      if (restart && !code.startsWith('bot/') && !code.startsWith('unlock/')) {
+        // The reply can be lost as the host goes down. Observe the next boot;
+        // a transport failure never justifies replaying the command.
+        setTimedOut(false)
+        setPending(restart)
+      }
+      setError(failure instanceof Error ? failure.message : String(failure))
+      void check(false, true)
+    } finally {
+      submitting.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
+  const restart = (install: boolean) => {
+    if (!currentBoot || !boot || !writable) return
+    const name = computer?.name || t('Computer')
+    const version = install ? update?.latest ?? undefined : undefined
+    const title = install ? t('Install Godbot {version} on {name} and restart?', { version: version ?? '', name })
+      : t('Restart Godbot on {name}?', { name })
+    const warning = active && install
+      ? [active, t('Restarting will interrupt active work and close open native terminals. Restart now?')].join('\n')
+      : t('Your phone will reconnect after Godbot restarts.')
+    confirmDanger(title, t('Restart'), () => {
+      void action(install ? 'update-restart' : 'host-restart', install
+        ? { mode: 'now', version, boot, interrupt: !!active } : { boot, confirm: true }, { boot, version })
+    }, warning)
   }
   const dshText = (d: typeof dsh) => {
     if (d === null) return '—'
@@ -761,6 +856,63 @@ export function Updates({ navigation }: any) {
     if (d.available) return t('DSH {version} is available', { version: d.verified ?? d.latest ?? '' })
     return t('Up to date')
   }
+  const waiting = update ? waitingText(update) : null
+  return <>
+    <Section label={t('Godbot')}>
+      <Row label={update?.current ? `Godbot ${update.current}` : t('Godbot')} hint={pluginUpdateText(update)} />
+      {waiting !== null ? <Row label={waiting} /> : null}
+      {update?.notes ? <Row label={t('What is new')} value={update.notes} /> : null}
+      {pending ? <Row label={timedOut ? t('Restart has not been confirmed. Check the computer connection.') : t('Waiting for Godbot to reconnect…')} /> : null}
+      {message ? <Row label={message} /> : null}
+      {error ? <Row label={error} /> : null}
+      {supported && update?.canRestartDsh && update.phase === 'ready' ?
+        <Row label={t('Restart now to update')} hint={active || undefined} onPress={writable && currentBoot ? () => restart(true) : undefined} /> : null}
+      {canInstall(update) && !(supported && update?.canRestartDsh) ? <Row label={update?.phase === 'ready' ? t('Install the downloaded update') : t('Install update')} onPress={writable ? () => void action('update-install', {}) : undefined} /> : null}
+      <Row label={update?.checking ? t('Checking for updates…') : t('Check for updates')} onPress={!locked && update?.enabled !== false && !update?.checking ? () => void check(true) : undefined} />
+      {supported && update?.canRestartHost ?
+        <Row label={t('Restart Godbot on this computer')} hint={active || undefined}
+          onPress={writable && currentBoot && !active ? () => restart(false) : undefined} />
+        : online && update ? <Row label={t('Restart Godbot on this computer')} hint={team?.readOnly
+          ? t('Remote restart requires a writable paired computer.') : supported
+          ? t('Start or restart the managed Godbot service on the computer to enable remote restart.')
+          : t('Update Godbot on the computer to enable remote restart.')} /> : null}
+      {!online ? <Row label={t('Reconnecting…')} /> : null}
+      {update?.mode !== undefined ? (
+        <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+          <Text style={[typeScale.settingsRow, { color: p.ink }]}>{t('Update mode')}</Text>
+          <View style={[styles.segRow, { borderColor: p.line }]} accessibilityRole="radiogroup">
+            {UPDATE_MODES.map(mode => {
+              const on = update.mode === mode
+              return (
+                <Pressable key={mode} accessibilityRole="radio" accessibilityState={{ checked: on }} disabled={!writable} onPress={() => void action('update-settings', { mode })} style={[styles.seg, on ? { backgroundColor: p.hover } : null]}>
+                  <Text style={[typeScale.small, { color: on ? p.ink : p.ink2, fontWeight: on ? '600' : '400' }]}>{mode === 'auto' ? t('Automatic') : mode === 'notify' ? t('Ask first') : t('Off')}</Text>
+                </Pressable>
+              )
+            })}
+          </View>
+        </View>
+      ) : null}
+    </Section>
+    {dsh ? <Section label={t('DSH')}>
+      <Row label={dsh?.current ? `DSH ${dsh.current}` : t('DSH')} value={dshText(dsh)} />
+      {dsh?.available === true ? <Row label={t('Install DSH update')} onPress={writable ? () => void action('dsh-update-install', {}) : undefined} /> : null}
+    </Section> : null}
+  </>
+}
+
+export function Updates({ navigation }: any) {
+  const { p } = useTheme()
+  const { call, computer, online } = useTeam()
+  // diagnostics.report: { facts, entries: [{ time, level, source, text }], total }
+  const [diag, setDiag] = useState<{ total?: number; entries?: { text?: string }[] } | null>(null)
+  const [log, setLog] = useState<string[] | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [diagError, setDiagError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    if (online) void call('diagnostics').then(v => { if (live) setDiag(v as typeof diag) }).catch(() => {})
+    return () => { live = false }
+  }, [call, computer?.hostDeviceId, online])
   const loadLog = () => { if (log !== null) { setLog(null); return } void call('diagnostics-log').then(v => setLog(typeof v === 'string' ? v.split('\n') : [])).catch(() => {}) }
   // `diagnostics-clear` answers `true`: read the report again so the count shows the clear.
   const clearDiag = () => {
@@ -769,40 +921,13 @@ export function Updates({ navigation }: any) {
       .then(() => call('diagnostics'))
       .then(v => { setDiag(v as typeof diag); setLog(null) }, (f: { code?: string; message?: string }) => { if (f?.code !== 'unlock/canceled') setDiagError(f?.message ?? String(f)) })
   }
-  const waiting = update !== null ? waitingText(update) : null
   return (
     <Screen><Back title={t('Computer updates & diagnostics')} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <Section label={t('Phone app')}>
           <Row label={t('Android app updates')} onPress={() => navigation.navigate('About')} />
         </Section>
-        <Section label={t('Godbot')}>
-          <Row label={update?.current ? `Godbot ${update.current}` : t('Godbot')} hint={pluginUpdateText(update)} />
-          {waiting !== null ? <Row label={waiting} /> : null}
-          {update?.notes ? <Row label={t('What is new')} value={update.notes} /> : null}
-          {canInstall(update) ? <Row label={update?.phase === 'ready' ? t('Install the downloaded update') : t('Install update')} onPress={() => void call('update-install').then(() => check()).catch(() => {})} /> : null}
-          <Row label={busy ? t('Checking for updates…') : t('Check for updates')} onPress={busy ? undefined : () => check(true)} />
-          {update?.mode !== undefined ? (
-            <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
-              <Text style={[typeScale.settingsRow, { color: p.ink }]}>{t('Update mode')}</Text>
-              <View style={[styles.segRow, { borderColor: p.line }]} accessibilityRole="radiogroup">
-                {UPDATE_MODES.map(mode => {
-                  const on = update.mode === mode
-                  return (
-                    <Pressable key={mode} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => setMode(mode)} style={[styles.seg, on ? { backgroundColor: p.hover } : null]}>
-                      <Text style={[typeScale.small, { color: on ? p.ink : p.ink2, fontWeight: on ? '600' : '400' }]}>{mode === 'auto' ? t('Automatic') : mode === 'notify' ? t('Ask first') : t('Off')}</Text>
-                    </Pressable>
-                  )
-                })}
-              </View>
-              {modeError ? <Text style={[typeScale.small, { color: p.danger }]}>{modeError}</Text> : null}
-            </View>
-          ) : null}
-        </Section>
-        <Section label={t('DSH')}>
-          <Row label={dsh?.current ? `DSH ${dsh.current}` : t('DSH')} value={dshText(dsh)} />
-          {dsh?.available === true ? <Row label={t('Install DSH update')} onPress={() => void call('dsh-update-install')} /> : null}
-        </Section>
+        <ComputerUpdateSettings key={computer?.hostDeviceId} />
         <Section label={t('Diagnostics')}>
           <Row label={t('Log entries')} value={diag !== null ? String(diag.total ?? diag.entries?.length ?? 0) : '—'} />
           {diag?.entries?.length ? <Row label={t('Last entry')} value={diag.entries[diag.entries.length - 1]?.text ?? ''} /> : null}

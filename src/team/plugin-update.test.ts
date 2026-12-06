@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setLang } from '../ui/i18n.ts'
-import { canInstall, pluginUpdateText, waitingText, type PluginUpdate } from './plugin-update.ts'
+import { activeWorkText, canInstall, pluginUpdateText, restartReadback, waitingText, type PluginUpdate } from './plugin-update.ts'
 
 setLang('en')
 const base: PluginUpdate = { current: '0.2.0-rc.3', latest: '0.2.0', enabled: true, mode: 'auto', phase: 'idle', available: true }
@@ -38,4 +38,29 @@ test('an automatic install says what it waits for', () => {
   assert.equal(waitingText({ ...base, waiting: [{ kind: 'turns', count: 2 }] }), 'Installs when no Bot is working (2 running).')
   assert.equal(waitingText({ ...base, waiting: [{ kind: 'idle' }] }), 'Installs after the computer has been idle for two minutes.')
   assert.equal(waitingText({ ...base }), null)
+})
+
+test('standalone archive checks and activation describe the running host', () => {
+  const archive = { source: 'archive', checkedAt: 42, latest: null }
+  assert.equal(pluginUpdateText(archive), 'Up to date')
+  assert.equal(pluginUpdateText({ ...archive, checking: true }), 'Checking for updates…')
+  assert.equal(pluginUpdateText({ ...archive, current: '1.2.3', phase: 'updated' }), 'Godbot 1.2.3 is installed.')
+  assert.equal(pluginUpdateText({ ...archive, phase: 'installed' }), 'Waiting for Godbot to restart…')
+})
+
+test('a restart needs matching hello and status from a new process and reports the actual version', () => {
+  const request = { boot: 'before', version: '1.2.3' }
+  const running = { current: '1.2.3', restart: { boot: 'after' } }
+  assert.equal(restartReadback(request, 'before', { ...running, restart: { boot: 'before' } }), null)
+  assert.equal(restartReadback(request, 'after', { ...running, restart: { boot: 'before' } }), null)
+  assert.equal(restartReadback(request, undefined, running), null)
+  assert.equal(restartReadback(request, 'after', running), 'Godbot 1.2.3 is running after restart.')
+  assert.equal(restartReadback(request, 'after', { ...running, current: '1.2.2' }),
+    'Godbot restarted with 1.2.2. The requested update was 1.2.3.')
+})
+
+test('active work lists counts and excludes the idle timer', () => {
+  assert.equal(activeWorkText({ boot: 'a', work: [{ kind: 'idle' }] }), '')
+  assert.equal(activeWorkText({ boot: 'a', work: [{ kind: 'turns', count: 2 }, { kind: 'terminals', count: 1 }] }),
+    'Active Bot turns (2) · Open terminals (1)')
 })
