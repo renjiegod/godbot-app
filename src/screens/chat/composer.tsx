@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Bot, TeamState } from '../../connection.ts'
-import { editMentionDraft, mentionBots, mentionWireText, readBotDirectory, type BotDirectory, type MentionDraft, type SelectedMention } from '../../team/mention-directory.ts'
+import { editMentionDraft, mentionBots, mentionWireText, missingBotDirectory, readBotDirectory, type BotDirectory, type MentionDraft, type SelectedMention } from '../../team/mention-directory.ts'
 import { BotMentionOptions, HighlightedBotInput, useBotMentions } from '../../ui/bot-mentions.tsx'
 import { t } from '../../ui/i18n.ts'
 import { ArrowUpIcon, CloseIcon, PlusIcon, StopIcon } from '../../ui/icons.tsx'
@@ -58,8 +58,7 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
     }).catch((failure: unknown) => {
       if (!active) return
       setDirectory(undefined)
-      const legacy = (failure as { code?: string })?.code === 'bot/not-found'
-      setDirectoryStatus(legacy ? 'idle' : 'failed')
+      setDirectoryStatus(missingBotDirectory(failure) ? 'idle' : 'failed')
     })
     return () => { active = false }
   }, [loadDirectory, mentions.searching])

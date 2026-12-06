@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { editMentionDraft, mentionAddress, mentionBots, mentionGroups, mentionWireText, readBotDirectory, type MentionDraft } from './mention-directory.ts'
+import { editMentionDraft, mentionAddress, mentionBots, mentionGroups, mentionWireText, missingBotDirectory, readBotDirectory, type MentionDraft } from './mention-directory.ts'
 
 const target = 'godbot://bot/host-222222/bot%2Fremote'
 const peerBot = { id: 'bot/remote', name: 'Scout', sectionId: 's', sectionName: 'Operations', target }
@@ -66,4 +66,12 @@ test('multiple selected identities survive independently; typed look-alikes stay
   const removed = editMentionDraft(draft, draft.text.slice(16))
   assert.equal(mentionWireText(removed), `@[Scout · Office](${second.target})!`)
   assert.equal(mentionWireText({ text: draft.text, selections: [] }), draft.text)
+})
+
+
+test('older directory endpoints fall back to the local roster while current transport failures remain visible', () => {
+  assert.equal(missingBotDirectory({ code: 'bot/not-found' }), true)
+  assert.equal(missingBotDirectory({ code: 'bot/unavailable', message: 'This Godbot host does not run bot-directory yet.' }), true)
+  assert.equal(missingBotDirectory({ code: 'bot/unavailable', message: 'The relay is offline.' }), false)
+  assert.equal(missingBotDirectory(new Error('Disconnected')), false)
 })

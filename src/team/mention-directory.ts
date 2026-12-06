@@ -12,6 +12,12 @@ interface DirectoryBot extends Named { sectionId?: string; sectionName?: string;
 interface DirectoryMachine extends Named { bots: DirectoryBot[]; error?: string }
 export interface BotDirectory { machineName: string; machines: DirectoryMachine[] }
 
+export function missingBotDirectory(failure: unknown): boolean {
+  if (!failure || typeof failure !== 'object' || !('code' in failure)) return false
+  return failure.code === 'bot/not-found' || (failure.code === 'bot/unavailable' && 'message' in failure &&
+    typeof failure.message === 'string' && failure.message.includes('bot-directory'))
+}
+
 export function readBotDirectory(value: unknown): BotDirectory {
   if (!value || typeof value !== 'object' || !('machines' in value) || !Array.isArray(value.machines)) throw Error('Invalid bot directory')
   const machines: DirectoryMachine[] = []
