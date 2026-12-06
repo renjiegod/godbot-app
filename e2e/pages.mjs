@@ -745,12 +745,16 @@ async function main() {
 
   await page('updates', 'update-check · update-settings', async (r) => {
     const before = await channel('update-check')
-    await openSettingsPage('Computer updates & diagnostics')
+    const pairing = new URL(uri).searchParams
+    const computerName = pairing.get('name') || pairing.get('host').slice(-8)
+    await openDrawer()
+    await tapOn('the computer maintenance action', 'Update & restart')
+    await wait('the paired computer on the maintenance page', computerName)
     await wait('the Godbot section', `Godbot ${before.current}`)
     const phaseText = pluginUpdateText(before)
     await wait(`the update state "${phaseText}"`, phaseText)
     await wait('the update mode', 'Update mode')
-    r.read = `Godbot ${before.current}, phase ${before.phase} shown as "${phaseText}", mode ${before.mode}`
+    r.read = `${computerName}, Godbot ${before.current}, phase ${before.phase} shown as "${phaseText}", mode ${before.mode}`
     const next = before.mode === 'notify' ? ['auto', 'Automatic'] : ['notify', 'Ask first']
     await tapOn(next[1], next[1])
     await until(() => channel('update-check'), v => v.mode === next[0], `update mode ${next[0]}`)
@@ -758,12 +762,14 @@ async function main() {
     const back = before.mode === 'off' ? 'Off' : before.mode === 'notify' ? 'Ask first' : 'Automatic'
     await tapOn(back, back)
     await until(() => channel('update-check'), v => v.mode === before.mode, `update mode back to ${before.mode}`)
+    await tapOn('Back to the conversation', 'Back')
+    await wait('the conversation toolbar', 'Open team list')
     r.write = `update-settings mode → ${next[0]}, then back to ${before.mode} (nothing installed)`
   })
 
   await page('diagnostics', 'diagnostics · diagnostics-clear', async (r) => {
     const before = await channel('diagnostics')
-    await openSettingsPage('Computer updates & diagnostics')
+    await openSettingsPage('Diagnostics')
     const row = await scrollTo(nodes => find(nodes, 'Log entries'), 'Log entries')
     const shown = findInRow(ui(), row, String(before.total ?? before.entries?.length ?? 0))
     if (!shown) throw new Error(`Log entries does not show ${before.total}`)
@@ -780,13 +786,15 @@ async function main() {
 
   await page('about', 'update-check', async (r) => {
     const check = await channel('update-check')
-    await openSettingsPage('Computer updates & diagnostics')
-    await tapOn('the Android app updates link', 'Android app updates')
-    const row = await wait('the Godbot row', 'Godbot')
-    if (!findInRow(ui(), row, check.current)) throw new Error(`About does not show Godbot ${check.current}`)
+    await openSettingsPage('About Godbot')
+    await waitFor(nodes => {
+      const row = find(nodes, 'Godbot')
+      return row && findInRow(nodes, row, check.current)
+    }, `the current Godbot version ${check.current}`)
     await wait('the phone app version', 'Phone app')
+    await scrollTo(nodes => find(nodes, 'Check for app updates'), 'Check for app updates')
     shot('about')
-    r.read = `Android app updates opens About, Godbot ${check.current}, phone app version, computer name`
+    r.read = `About Godbot shows host version ${check.current}, the phone app version and its update action`
     r.write = '(read only)'
   })
 
