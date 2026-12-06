@@ -1,10 +1,11 @@
 import * as Haptics from 'expo-haptics'
 import * as ImagePicker from 'expo-image-picker'
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator'
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { Bot } from '../../connection.ts'
+import type { Bot, TeamState } from '../../connection.ts'
+import { editMentionDraft, mentionBots, mentionWireText, missingBotDirectory, readBotDirectory, type BotDirectory, type MentionDraft, type SelectedMention } from '../../team/mention-directory.ts'
 import { BotMentionOptions, HighlightedBotInput, useBotMentions } from '../../ui/bot-mentions.tsx'
 import { t } from '../../ui/i18n.ts'
 import { ArrowUpIcon, CloseIcon, PlusIcon, StopIcon } from '../../ui/icons.tsx'
@@ -25,33 +26,56 @@ async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<Photo> {
   return { uri: out.uri, mediaType: 'image/jpeg', data: out.base64 ?? '' }
 }
 
-export function Composer({ name, conversation, running, canStop, canAttach, bots, everyone, onSend, onStop, p }: {
+export function Composer({ name, conversation, running, canStop, canAttach, bots, everyone, localName, sections, loadDirectory, onSend, onStop, p }: {
   name: string; conversation: boolean; running: boolean; canStop: boolean; canAttach: boolean
-  bots: Bot[]; everyone: boolean
+  bots: Bot[]; everyone: boolean; localName: string; sections: TeamState['sections']; loadDirectory?: () => Promise<unknown>
   onSend: (text: string, photos: Photo[]) => Promise<void>; onStop: () => void; p: Palette
 }) {
-  const [text, setText] = useState('')
+  const [draft, setDraft] = useState<MentionDraft>({ text: '', selections: [] })
+  const text = draft.text
+  const setText = (next: string, inserted?: SelectedMention) => setDraft(current => editMentionDraft(current, next, inserted))
   const [photos, setPhotos] = useState<Photo[]>([])
   const [preparing, setPreparing] = useState(false)
   const [pickError, setPickError] = useState<string | null>(null)
   const [focused, setFocused] = useState(false)
-  const addresses = everyone ? [...bots, { id: 'everyone', name: t('Everyone') }] : bots
+  const [directory, setDirectory] = useState<BotDirectory>()
+  const [directoryStatus, setDirectoryStatus] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const read = useRef<{ request: () => Promise<unknown>; expires: number; value: Promise<BotDirectory> } | null>(null)
+  const addresses = useMemo(() => {
+    const options = mentionBots(bots, sections, localName, t('Ungrouped'), loadDirectory ? directory : undefined)
+    return everyone ? [{ id: 'everyone', name: t('Everyone') }, ...options] : options
+  }, [bots, sections, localName, directory, loadDirectory, everyone])
   const mentions = useBotMentions(text, setText, addresses, !focused)
+  useEffect(() => {
+    if (!mentions.searching || !loadDirectory) return
+    let active = true
+    if (!read.current || read.current.request !== loadDirectory || read.current.expires < Date.now()) {
+      read.current = { request: loadDirectory, expires: Date.now() + 15_000, value: loadDirectory().then(readBotDirectory) }
+      setDirectoryStatus('loading')
+    }
+    void read.current.value.then(value => {
+      if (active) { setDirectory(value); setDirectoryStatus('idle') }
+    }).catch((failure: unknown) => {
+      if (!active) return
+      setDirectory(undefined)
+      setDirectoryStatus(missingBotDirectory(failure) ? 'idle' : 'failed')
+    })
+    return () => { active = false }
+  }, [loadDirectory, mentions.searching])
   // Float above the home indicator (iOS) or the gesture bar (Android, drawn edge to
   // edge). The matching negative keyboardVerticalOffset in ChatView keeps the card
   // hugging the keyboard.
   const insets = useSafeAreaInsets()
   const bottom = Math.max(insets.bottom, 10)
-  const draft = text.trim()
-  const ready = (draft !== '' || photos.length > 0) && !preparing
+  const ready = (text.trim() !== '' || photos.length > 0) && !preparing
   // The message shows in the chat at once; the composer is free for the next one.
   const send = () => {
     if (!ready) return
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
     const sending = photos
     mentions.close()
-    setText(''); setPhotos([])
-    void onSend(draft, sending)
+    setDraft({ text: '', selections: [] }); setPhotos([])
+    void onSend(mentionWireText(draft).trim(), sending)
   }
   const pick = async () => {
     setPickError(null)
@@ -68,7 +92,7 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
   const multi = text.includes('\n') || text.length > 80 || photos.length > 0
   const label = t('Message {name}', { name })
   const input = (
-    <HighlightedBotInput {...mentions.inputProps} value={text} bots={bots} everyone={everyone} p={p}
+    <HighlightedBotInput {...mentions.inputProps} value={text} bots={bots} everyone={everyone} selected={draft.selections} p={p}
       placeholder={label} placeholderTextColor={conversation ? p.ink2 : p.ink3}
       accessibilityLabel={label} multiline onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); mentions.close() }}
       style={[styles.input, conversation ? styles.conversationInput : { paddingLeft: canAttach ? 2 : 6 }, { color: p.ink }]} />
@@ -94,6 +118,9 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
       <View style={[conversation ? styles.conversationCard : [styles.card, { borderRadius: multi ? radius.composerLong : radius.composer }],
         { backgroundColor: p.card, borderColor: conversation && focused ? p.accent : p.line2 }]}>
         <BotMentionOptions bots={mentions.options} choose={mentions.choose} />
+        {mentions.searching && loadDirectory && directoryStatus === 'loading' && <Text accessibilityLiveRegion="polite" style={[typeScale.caption, { color: p.ink2 }]}>{t('Finding Bots on other computers…')}</Text>}
+        {mentions.searching && loadDirectory && directoryStatus === 'failed' && <Text accessibilityLiveRegion="polite" style={[typeScale.caption, { color: p.ink2 }]}>{t('Could not load Bots on other computers.')}</Text>}
+        {mentions.searching && loadDirectory && directory?.machines.some(machine => machine.error) && <Text style={[typeScale.caption, { color: p.ink2 }]}>{t('Unavailable computers: {names}', { names: directory.machines.filter(machine => machine.error).map(machine => machine.name || machine.id).join(', ') })}</Text>}
         {photos.length > 0 || preparing ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.photos} keyboardShouldPersistTaps="handled">
             {photos.map(photo => (

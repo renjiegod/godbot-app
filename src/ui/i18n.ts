@@ -10,6 +10,11 @@ const ZH = DICTIONARY.zh as Record<string, string>
 const MOBILE_SENSE = new Set(['New', 'Light', 'Back', 'Unknown'])
 
 const MOBILE_ZH: Record<string, string> = {
+  'This workbench': '当前工作台',
+  'Ungrouped': '未分组',
+  'Finding Bots on other computers…': '正在查找其他电脑上的 Bot…',
+  'Could not load Bots on other computers.': '无法读取其他电脑上的 Bot。',
+  'Unavailable computers: {names}': '暂时无法连接的电脑：{names}',
   'Relay account': '中继账号',
   'File Transfer': '文件传输助手',
   'Sign in to the same relay account on your devices to transfer files.': '在你的设备上登录同一中继账号，即可互传文件。',
