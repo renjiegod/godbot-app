@@ -65,6 +65,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
   const writes = useRef<Write[]>([])
   const liveKey = useRef<string | undefined>(undefined)
   const modelsKey = useRef('')
+  const chatQueue = useRef(false)
   const agentRouting = useRef(false)
   const boot = useRef<Hello['boot'] | undefined>(undefined)
   const pollRef = useRef<() => void>(() => {})
@@ -77,6 +78,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
     writes.current = []
     liveKey.current = undefined
     modelsKey.current = ''
+    chatQueue.current = false
     agentRouting.current = false
     boot.current = undefined
     setTeam(null)
@@ -155,7 +157,12 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
       setTeam(prev => optimistic(prev, endpoint, write.payload))
       try {
         const chat = endpoint === 'chat' || endpoint === 'room-chat'
-        const request = agentRouting.current && chat ? { ...write.payload, agentRouting: true } : payload
+        const request = chat ? {
+          ...write.payload,
+          ...(agentRouting.current ? { agentRouting: true } : {}),
+          ...(chatQueue.current ? { includeRequestIds: true } : {}),
+          ...(chatQueue.current && write.payload.cursor == null ? { includeQueue: true } : {}),
+        } : payload
         const answer = await callBotState<unknown>(client, endpoint, request, stateRequest())
         writes.current = writes.current.filter(entry => entry !== write)
         if (answer.state !== undefined && clientRef.current === client) apply(answer.state)
@@ -182,6 +189,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
     writes.current = []
     liveKey.current = undefined
     modelsKey.current = ''
+    chatQueue.current = false
     agentRouting.current = false
     boot.current = undefined
     clientRef.current = undefined
@@ -222,6 +230,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity) {
     // The manager's state, as the screens show it. A new link reads the team at once.
     const sync = (snap: LinkSnapshot) => {
       if (stopped || snap.host !== computer.hostDeviceId) return
+      chatQueue.current = snap.hello?.capabilities.includes('chat-queue') === true
       agentRouting.current = snap.hello?.capabilities.includes('agent-routing') === true
       if (snap.client !== clientRef.current) {
         clientRef.current = snap.client

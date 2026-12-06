@@ -24,6 +24,7 @@ import { ArrowDownIcon } from '../ui/icons.tsx'
 import { workPhrase } from '../ui/phrases.ts'
 import { ActionRow, DelegatedProgressRow, Dock } from './chat/dock.tsx'
 import { Composer, type Photo } from './chat/composer.tsx'
+import { MessageQueue, type ChatQueue } from './chat/message-queue.tsx'
 import { BotDeliveries } from './chat/bot-deliveries.tsx'
 import { BotGoalCard } from './chat/bot-goal.tsx'
 import { AutomationPanel } from './automation.tsx'
@@ -45,7 +46,7 @@ const POLL_MS = 15_000
 // is the safe area, which the keyboard covers.
 const KEYBOARD_GAP = 6
 
-interface ChatPage { sessionId?: string; items: ChatItem[]; cursor: unknown; inlineTools?: boolean; agentRoute?: AgentRoute | null }
+interface ChatPage { queue?: ChatQueue; sessionId?: string; items: ChatItem[]; cursor: unknown; inlineTools?: boolean; agentRoute?: AgentRoute | null }
 interface ChatWindow { key: string; page: ChatPage | null; older: ChatItem[]; olderCursor?: unknown }
 
 // A refreshed page reuses the item objects that did not change, so the memoized
@@ -136,7 +137,8 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const insets = useSafeAreaInsets()
   const id = bot?.id ?? room?.id ?? ''
   const targetKey = `${computer?.hostDeviceId ?? ''}:${room !== undefined ? 'room' : 'bot'}:${id}`
-  const activePart = boardPart ?? bot?.sessionId
+  const supportsQueue = hello?.capabilities.includes('chat-queue') === true
+  const activePart = boardPart ?? bot?.sessionId ?? (supportsQueue ? room?.sessionId : undefined)
   const chatKey = (activePart === undefined ? targetKey : `${targetKey}:${activePart}`) + (boardPart ? ':board:'+(boardMessage??boardTurn??'') : '')
   const cached = pages.get(chatKey)
   const [pageState, setPageState] = useState<ChatWindow>(() => ({
@@ -469,12 +471,10 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       for (const photo of entry.photos) images.push(((await call('stage-image', { mediaType: photo.mediaType, data: photo.data })) as { id: string }).id)
       // A delayed upload belongs to the part where the message was composed.
       if (key !== latestKey.current) { mark('failed'); return }
-      await call('send', { sessionId: entry.sessionId, requestId: localId, text: entry.item.text ?? '', ...(images.length > 0 ? { images } : {}) })
-      // What the chat already holds, so only a new row of the same text counts as this one.
       const kept = pages.get(key)
-      const all = [...(kept?.older ?? []), ...(kept?.page.items ?? [])]
-      const keys = keysOf(all)
-      mark('sending', new Set(all.map((item, index) => keys[index])))
+      const priorKeys = new Set(keysOf([...(kept?.older ?? []), ...(kept?.page.items ?? [])]))
+      await call('send', { sessionId: entry.sessionId, requestId: localId, text: entry.item.text ?? '', ...(images.length > 0 ? { images } : {}) })
+      mark('sending', priorKeys)
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
       if (key === latestKey.current) void latest.current(generation.current)
     } catch (failure) {
@@ -530,13 +530,17 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
 
   // Chronological rows (oldest first) with stable keys and the desktop's time stamps.
   const items = useMemo(() => joinChatItems(older, page?.items ?? []), [page, older])
-  // A sent message leaves the outbox once the chat shows a new row with its text.
+  const queue = supportsQueue && page?.queue?.sessionId === sessionId ? page.queue : undefined
+  // Each host receipt names the original send, even for two identical messages.
   useEffect(() => {
     if (pending.length === 0) return
     const keys = keysOf(items)
-    const shown = pending.filter(o => o.known !== undefined && items.some((item, index) => !o.known!.has(keys[index]) && sameMessage(item, o.item)))
+    const received = new Set(queue?.items.map(row => row.source.rpcId))
+    for (const item of items) if (item.requestId) received.add(item.requestId)
+    const shown = pending.filter(o => received.has(o.item.localId!) || (!supportsQueue && o.known !== undefined &&
+      items.some((item, index) => !o.known!.has(keys[index]) && sameMessage(item, o.item))))
     if (shown.length > 0) setOutbox(chatKey, list => list.filter(o => !shown.includes(o)))
-  }, [items, pending, chatKey])
+  }, [items, pending, chatKey, queue, supportsQueue])
   // `workRows`: the group replies that carry the way into their turn's process.
   const { groupedRows, workRows } = useMemo(() => {
     const all = [...items, ...pending.map(o => o.item)]
@@ -683,6 +687,11 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       {boardReference && page && !anchoredItems(items, boardMessage, boardTurn).length
         ? <Text accessibilityRole="text" style={{paddingHorizontal:12,color:p.ink2}}>{t(boardMessage == null && boardTurn == null
           ? 'This record identifies the conversation only.' : 'The linked message is unavailable.')}</Text> : null}
+      {queue && queue.items.length > 0 && !gone ? <MessageQueue key={chatKey} queue={queue} writable={online && !sessionReadOnly && !team?.readOnly}
+        onSteer={itemId => call('chat-queue-steer', { sessionId: queue.sessionId, itemId })}
+        refresh={() => { if (latestKey.current === chatKey) void refresh(generation.current) }} /> : null}
+      {online && hello && !supportsQueue && running && !sessionReadOnly && !team?.readOnly ?
+        <Text style={[type.caption, { color: p.ink2, marginHorizontal: 16 }]}>{t('Update the Godbot host to see queued messages and use Send now.')}</Text> : null}
       {boardPart && sessionReadOnly ? <Text style={{padding:12,color:p.ink2}}>{t('Read only')}</Text> : sessionReadOnly || team?.readOnly ? (
         <View style={{ marginHorizontal: 12, marginBottom: Math.max(insets.bottom, 10), padding: 10, gap: 8, borderRadius: 12, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center' }}>
           <Text accessibilityRole="alert" style={[type.caption, { color: p.ink2, flex: 1 }]}>

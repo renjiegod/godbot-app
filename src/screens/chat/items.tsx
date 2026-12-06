@@ -25,6 +25,7 @@ export interface FileRef { name: string; bytes?: number; sessionId?: string; att
 export type { SettledQuestionData }
 
 export interface ChatItem {
+  requestId?: string
   id?: string
   kind: 'bot' | 'user' | 'event' | 'answer' | 'view' | 'divider' | 'steps' | 'tool' | 'closed' | 'post' | 'relay' | 'turn-status'
   timelineId?: string

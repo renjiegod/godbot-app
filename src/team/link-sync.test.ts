@@ -501,3 +501,33 @@ test('helloError says what to update, or that the computer runs something else',
   assert.equal(helloErrorFn({ ok: false, reason: 'update-app' }), 'Update this app to use it with the Godbot on this computer.')
   assert.equal(helloErrorFn({ ok: false, reason: 'not-godbot', name: 'ds-bot' }), 'This computer runs {name}, not Godbot. Pair with a computer that runs Godbot.')
 })
+
+test('current chat reads request the queue and send receipts only from a capable host', async () => {
+  for (const capabilities of [[], ['chat-queue']]) {
+    const calls: unknown[] = []
+    const h = mountUseTeamLink({
+      async onHelloCall() {
+        return { api: 1, capabilities, boot: 'boot-queue', seq: 0, plugin: { name: GODBOT_PLUGIN } }
+      },
+      async onStateCall() { return { revision: 1, bots: [] } },
+      async onCallBotState(endpoint, payload) {
+        calls.push([endpoint, payload])
+        return { value: {} }
+      },
+    })
+    try {
+      h.render()
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const { call } = h.render()
+      await call('chat', { botId: 'b' })
+      await call('room-chat', { roomId: 'r' })
+      await call('chat', { botId: 'b', cursor: 42 })
+      const options = capabilities.length ? { includeQueue: true, includeRequestIds: true } : {}
+      assert.deepEqual(calls, [
+        ['chat', { botId: 'b', ...options }],
+        ['room-chat', { roomId: 'r', ...options }],
+        ['chat', { botId: 'b', cursor: 42, ...(capabilities.length ? { includeRequestIds: true } : {}) }],
+      ])
+    } finally { h.cleanup() }
+  }
+})
