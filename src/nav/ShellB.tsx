@@ -31,7 +31,8 @@ import { Automation } from '../screens/automation.tsx'
 import { boardCommentTarget } from '../team/work-board-link.ts'
 import { WorkBoardScreen } from '../screens/work-board.tsx'
 import { BotDetails, NewBot, NewGroup, GroupDetails, GroupSettings, Memory, Folder, Usage, Computers, Secrets } from '../screens/manage.tsx'
-import { Providers, Connectors, Capabilities, TeamUsage, Location, Updates, About } from '../screens/settings-pages.tsx'
+import { Providers, Connectors, Capabilities, TeamUsage, Location, Diagnostics, About } from '../screens/settings-pages.tsx'
+import { WorkbenchMaintenance } from '../screens/workbench-maintenance.tsx'
 import { LocalAgentUsage } from '../screens/local-agent-usage.tsx'
 import { Side } from '../screens/side.tsx'
 import { BotBrowser } from '../screens/manage.tsx'
@@ -175,16 +176,24 @@ function DrawerContent() {
         </View>
       </View>
       <View style={[styles.foot, { paddingBottom: insets.bottom + 8 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={[t('Godbot teams'), hostName, hostId, linkStatus].filter(Boolean).join(', ')}
-          onPress={() => openScreen('Settings', { screen: 'Computers', initial: false })}
-          style={({ pressed }) => [styles.hostCard, { backgroundColor: pressed ? p.btnTonalActive : p.btnTonal, borderColor: p.btnBorder }, pressed && styles.pressed]}>
-          <View style={[styles.hostDot, { backgroundColor: online ? p.green : p.ink3 }]} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]} numberOfLines={1}>{hostName ?? t('Godbot teams')}</Text>
-            <Text style={[typeScale.caption, { color: p.ink2 }]} numberOfLines={error ? 2 : 1}>{!DEMO ? [hostId, linkStatus].filter(Boolean).join(' · ') : linkStatus}</Text>
-          </View>
-          <ChevronRightIcon size={14} color={p.ink2} />
-        </Pressable>
+        <View style={[styles.hostCard, { backgroundColor: p.btnTonal, borderColor: p.btnBorder }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={[t('Godbot teams'), hostName, hostId, linkStatus].filter(Boolean).join(', ')}
+            onPress={() => openScreen('Settings', { screen: 'Computers', initial: false })}
+            style={({ pressed }) => [styles.hostRow, pressed && { backgroundColor: p.btnTonalActive }]}>
+            <View style={[styles.hostDot, { backgroundColor: online ? p.green : p.ink3 }]} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]} numberOfLines={1}>{hostName ?? t('Godbot teams')}</Text>
+              <Text style={[typeScale.caption, { color: p.ink2 }]} numberOfLines={error ? 2 : 1}>{!DEMO ? [hostId, linkStatus].filter(Boolean).join(' · ') : linkStatus}</Text>
+            </View>
+            <ChevronRightIcon size={14} color={p.ink2} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Update & restart')} onPress={() => openScreen('WorkbenchMaintenance')}
+            style={({ pressed }) => [styles.hostRow, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: p.btnBorder }, pressed && { backgroundColor: p.btnTonalActive }]}>
+            <ArrowDownIcon size={16} color={p.ink2} />
+            <Text style={[typeScale.small, { color: p.ink, flex: 1 }]}>{t('Update & restart')}</Text>
+            <ChevronRightIcon size={14} color={p.ink2} />
+          </Pressable>
+        </View>
         <IconButton label={t('Settings')} size="lg" variant="tonal" hitSlop={4} onPress={() => openScreen('Settings')}>
           <GearIcon size={18} color={p.ink2} />
         </IconButton>
@@ -359,7 +368,7 @@ function SettingsSheet() {
         <SettingsStack.Screen name="TeamUsage" component={TeamUsage} />
         <SettingsStack.Screen name="LocalAgentUsage" component={LocalAgentUsage} />
         <SettingsStack.Screen name="Location" component={Location} />
-        <SettingsStack.Screen name="Updates" component={Updates} />
+        <SettingsStack.Screen name="Diagnostics" component={Diagnostics} />
         <SettingsStack.Screen name="About" component={About} />
         <SettingsStack.Screen name="Folder" component={Folder} />
       </SettingsStack.Navigator>
@@ -472,6 +481,7 @@ function Inner({ initial }: { initial: ChatTarget | null }) {
       <Stack.Screen name="Memory" component={Memory} />
       <Stack.Screen name="Automation" component={Automation} />
       <Stack.Screen name="WorkBoard" component={WorkBoardScreen} />
+      <Stack.Screen name="WorkbenchMaintenance" component={WorkbenchMaintenance} />
       <Stack.Screen name="Folder" component={Folder} />
       <Stack.Screen name="Usage" component={Usage} />
       <Stack.Screen name="BotBrowser">{({ route, navigation }: any) => <BotBrowser bot={route.params.bot} navigation={navigation} />}</Stack.Screen>
@@ -540,7 +550,8 @@ const styles = StyleSheet.create({
   dock: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 5, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   dockBtn: { flex: 1, height: 38, borderRadius: radius.buttonSm, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   foot: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingTop: 8 },
-  hostCard: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.button, borderWidth: StyleSheet.hairlineWidth },
+  hostCard: { flex: 1, minWidth: 0, overflow: 'hidden', borderRadius: radius.button, borderWidth: StyleSheet.hairlineWidth },
+  hostRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6 },
   hostDot: { width: 7, height: 7, borderRadius: 4 },
   brand: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0, gap: 6 },
   drawerHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingBottom: 6 },
