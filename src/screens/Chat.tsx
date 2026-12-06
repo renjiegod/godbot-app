@@ -292,6 +292,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   }, [call, id, room?.id, chatKey, cursor, page?.sessionId, activePart, refreshTeam])
 
   const sessionId = activePart ?? page?.sessionId ?? room?.id ?? id
+  const loadMentionDirectory = useCallback(() => call('bot-directory', { sessionId }), [call, sessionId])
   const mentionBots = useMemo(() => {
     const bots = team?.bots ?? []
     if (room === undefined) return bots.filter(item => item.id !== bot?.id)
@@ -696,6 +697,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
         </View>
       ) : <Composer key={chatKey} name={bot?.name ?? room?.name ?? ''} conversation={conversation} running={running} canStop={canStop}
         canAttach={hello?.capabilities?.includes('send-images') === true} bots={mentionBots} everyone={room !== undefined && mentionBots.length > 1}
+        localName={computer?.name || t('This workbench')} sections={team?.sections} loadDirectory={room === undefined && online ? loadMentionDirectory : undefined}
         onSend={send} onStop={stop} p={p} />}
       <Actions visible={menuText !== null} text={menuText ?? ''} p={p}
         onWork={hello?.capabilities.includes('work-board-v1') && !team?.readOnly && menuItem && ['user','bot','post'].includes(menuItem.kind) && (menuItem.seq??menuItem.id)!=null ? ()=>{
