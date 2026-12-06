@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import { Directory, File } from 'expo-file-system'
 import type { RelayAccountSession } from '../team/relay-account.ts'
-import { TransferClient, exportTransfer, type TransferDevice, type TransferItem, type TransferJob, type TransferState } from '../team/transfers.ts'
+import { TransferClient, exportTransfer, type TransferItem, type TransferJob } from '../team/transfers.ts'
+import type { TransferDevice, TransferState } from '../team/transfer-directory.ts'
 import type { TransferMeta } from '../team/transfer-crypto.ts'
 import { t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
@@ -22,9 +23,9 @@ type VisibleItem = { item: TransferItem; meta?: TransferMeta; text?: string; err
 type Bytes = { label: string; bytes: number; total: number }
 type Target = 'all' | string
 
-function Action({ label, onPress, disabled, primary }: { label: string; onPress: () => void; disabled?: boolean; primary?: boolean }) {
+function Action({ label, onPress, disabled, primary, selected }: { label: string; onPress: () => void; disabled?: boolean; primary?: boolean; selected?: boolean }) {
   const { p } = useTheme()
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled, selected }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.button, { backgroundColor: primary ? p.accent : pressed ? p.btnTonalActive : p.btnTonal, opacity: disabled ? 0.4 : 1 }]}>
     <Text style={[typeScale.small, { color: primary ? p.accentInk : p.ink }]}>{label}</Text>
   </Pressable>
@@ -76,17 +77,15 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
   const { p } = useTheme()
   const [client, setClient] = useState<TransferClient | null>(null)
   const [state, setState] = useState<TransferState | null>(null)
-  const [trusted, setTrusted] = useState<TransferDevice[]>([])
-  const [target, setTarget] = useState<Target>('all')
+  const [available, setAvailable] = useState<TransferDevice[]>([])
+  const [target, setTarget] = useState<Target | null>(null)
   const [rows, setRows] = useState<VisibleItem[]>([])
   const [localReceipts, setLocalReceipts] = useState<Set<string>>(() => new Set())
   const [jobs, setJobs] = useState<TransferJob[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
-  const [draft, setDraft] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [settings, setSettings] = useState(false)
   const [retention, setRetention] = useState('')
-  const [verify, setVerify] = useState<TransferDevice | null>(null)
-  const [code, setCode] = useState('')
   const [loading, setLoading] = useState(true)
   const [phase, setPhase] = useState<Bytes | null>(null)
   const [error, setError] = useState('')
@@ -120,9 +119,11 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
       if (!before) {
         const next = await client.state()
         const peers = next.devices.filter(device => device.deviceId !== account.deviceId)
-        const known = await Promise.all(peers.map(device => client.isTrusted(device)))
+        const usable = await Promise.all(peers.map(device => client.isAvailable(device.deviceId)))
         if (!alive.current) return
-        setTrusted(peers.filter((_, index) => known[index]))
+        const ready = peers.filter((_, index) => usable[index])
+        setAvailable(ready)
+        if (ready.length === 1) setTarget(previous => previous ?? ready[0].deviceId)
         setState(next)
       }
       const page = await client.list(before)
@@ -136,7 +137,7 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
         }
         try {
           const meta = await client.metadata(item)
-          if (!meta) { items.push({ item }); continue }
+          if (!meta) { items.push({ item, error: 'The transfer sender is unavailable on this account.' }); continue }
           const text = meta.kind === 'text' ? await (await client.receive(item)).text() : undefined
           const visible = { item, meta, text }
           if (text !== undefined) cache.current.set(item.id, visible)
@@ -199,7 +200,8 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
   const progress = (label: string) => (bytes: number, total: number) => {
     if (alive.current) setPhase({ label, bytes, total })
   }
-  const targets = target === 'all' ? trusted : trusted.filter(device => device.deviceId === target)
+  const targets = target === 'all' ? available : available.filter(device => device.deviceId === target)
+  const draft = target ? drafts[target] ?? '' : ''
   const deviceName = (id: string) => state?.devices.find(device => device.deviceId === id)?.name || shortDevice(id)
   const send = (sources: ({ file: File } | { text: string })[]) => {
     if (!client || targets.length === 0 || sources.length === 0) return
@@ -207,8 +209,8 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
       let failure: unknown
       for (const source of sources) {
         try {
-          const job = await client.stage(source, targets, progress('Preparing transfer…'))
-          if ('text' in source) setDraft('')
+          const job = await client.stage(source, targets.map(device => device.deviceId), progress('Preparing transfer…'))
+          if ('text' in source && target) setDrafts(current => current[target] === source.text ? { ...current, [target]: '' } : current)
           setJobs(await client.jobs())
           if (!failure) await client.upload(job, progress('Uploading…'))
         } catch (cause) { failure ??= cause }
@@ -221,25 +223,6 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
     void File.pickFileAsync({ multipleFiles: true }).then(result => {
       if (!result.canceled) send(result.result.map(file => ({ file })))
     }).catch(failure => setError(errorMessage(failure)))
-  }
-  const selectDevice = (device: TransferDevice) => {
-    if (trusted.some(known => known.deviceId === device.deviceId)) {
-      setTarget(device.deviceId)
-      return
-    }
-    setVerify(device)
-    setCode('')
-    setSettings(true)
-  }
-  const trust = () => {
-    if (!client || !verify) return
-    void run('Verifying…', async () => {
-      await client.trust(verify, code)
-      cache.current.clear()
-      setVerify(null)
-      setCode('')
-      setNotice('Device verified')
-    })
   }
   const save = (row: VisibleItem) => {
     const meta = row.meta
@@ -257,55 +240,11 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
   }
 
   const inputStyle = [styles.input, { color: p.ink, backgroundColor: p.sidebar, borderColor: p.line2 }]
-  const targetDevices = state?.devices.filter(device => device.deviceId !== account.deviceId) ?? []
-  const header = <>
-    {settings ? <View style={[styles.card, { backgroundColor: p.sidebar, borderColor: p.line }]}>
-      {client && <>
-        <Text style={[typeScale.settingsRow, { color: p.ink }]}>{t('This device’s verification code')}</Text>
-        <Text selectable style={{ color: p.ink, fontFamily: 'monospace' }}>{client.code.match(/.{1,4}/g)?.join(' ')}</Text>
-        <Text style={[typeScale.small, { color: p.ink2 }]}>{t('Enter this code on the other device, then verify its code here.')}</Text>
-      </>}
-      {verify && <>
-        <Text style={[typeScale.small, { color: p.ink }]}>{t('Verify {name}', { name: verify.name })}</Text>
-        <TextInput value={code} onChangeText={setCode} style={inputStyle} autoCapitalize="none" autoCorrect={false}
-          accessibilityLabel={t('Device verification code')} placeholder={t('Device verification code')} placeholderTextColor={p.ink3} />
-        <View style={styles.actions}>
-          <Action label={t('Verify device')} onPress={trust} disabled={!!phase || code.trim() === ''} />
-          <Action label={t('Cancel')} onPress={() => { setVerify(null); setCode('') }} />
-        </View>
-      </>}
-      <Text style={[typeScale.settingsRow, { color: p.ink }]}>{t('Retention in days')}</Text>
-      <TextInput value={retention} onChangeText={setRetention} style={inputStyle} keyboardType="number-pad"
-        accessibilityLabel={t('Retention in days')} placeholder={String(state?.retentionDays ?? 7)} placeholderTextColor={p.ink3} />
-      <Action label={t('Save retention')} disabled={!state || !client || !!phase || !/^\d+$/.test(retention)}
-        onPress={() => client && void run('Saving…', async () => { await client.retention(Number(retention)); setRetention(''); setNotice('Retention saved') })} />
-    </View> : null}
-    <View style={[styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
-      <Text style={[typeScale.settingsRow, { color: p.ink }]}>{t('Send to')}</Text>
-      <View style={styles.actions}>
-        <Action label={t('All verified devices ({count})', { count: trusted.length })} onPress={() => setTarget('all')} primary={target === 'all'} />
-        {targetDevices.map(device => <Action key={device.deviceId}
-          label={device.name + (trusted.some(known => known.deviceId === device.deviceId) ? '' : ' · ' + t('Verify device'))}
-          onPress={() => selectDevice(device)} primary={target === device.deviceId} />)}
-      </View>
-      {state && targets.length === 0 && <Text style={[typeScale.small, { color: p.ink2 }]}>{t('Open File Transfer on another device, then verify its code.')}</Text>}
-      {targets.length > 0 && target === 'all' ? <Text style={[typeScale.small, { color: p.ink2 }]}>
-        {targets.map(device => device.name).join(' · ')}
-      </Text> : null}
-      <TextInput value={draft} onChangeText={setDraft} style={[inputStyle, { minHeight: 64 }]} multiline textAlignVertical="top"
-        accessibilityLabel={t('Text or link')} placeholder={t('Text or link')} placeholderTextColor={p.ink3} />
-      <View style={styles.actions}>
-        <Action label={t('Select files')} onPress={choose} disabled={!!phase || targets.length === 0} />
-        <Action label={t('Send')} primary onPress={() => send([{ text: draft }])} disabled={!!phase || targets.length === 0 || !draft.trim()} />
-      </View>
-    </View>
-    {phase && <View style={styles.actions} accessibilityLiveRegion="polite">
-      <ActivityIndicator color={p.accent} />
-      <Text style={[typeScale.small, { color: p.ink2 }]}>{t(phase.label)}{phase.total > 0 ? ' ' + displaySize(phase.bytes) + ' / ' + displaySize(phase.total) : ''}</Text>
-    </View>}
-    {error ? <Text style={[typeScale.small, { color: p.danger }]} accessibilityRole="alert">{t(error)}</Text> : null}
-    {notice ? <Text style={[typeScale.small, { color: p.ink2 }]} accessibilityLiveRegion="polite">{t(notice)}</Text> : null}
-    {jobs.map(job => <View key={job.init.id} style={[styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
+  const conversation = rows.filter(({ item }) => !target || target === 'all' ||
+    item.senderId === target || (item.senderId === account.deviceId && item.targets.includes(target)))
+  const transferJobs = jobs.filter(job => !target || target === 'all' || job.init.targets.includes(target))
+  const pending = transferJobs.length ? <>
+    {transferJobs.map(job => <View key={job.init.id} style={[styles.card, styles.outgoing, { backgroundColor: p.card, borderColor: p.line }]}>
       <Text style={[typeScale.settingsRow, { color: p.ink }]}>{job.name || t('Text or link')}</Text>
       <Text style={[typeScale.small, { color: p.ink2 }]}>{t('Waiting to upload')} · {job.init.targets.map(deviceName).join(' · ')}</Text>
       <View style={styles.actions}>
@@ -316,16 +255,28 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
         <Action label={t('Cancel')} disabled={!!phase} onPress={() => client && void run('Cancelling…', () => client.cancel(job))} />
       </View>
     </View>)}
-    {!rows.length && <Text style={[typeScale.small, { color: p.ink2 }]}>{t(loading ? 'Loading…' : 'No transfers yet')}</Text>}
-  </>
+  </> : undefined
 
   return <>
     <BackRow title={t('File Transfer')} onBack={onClose} end={<IconButton label={t('Settings')} size="md" onPress={() => setSettings(shown => !shown)}>
       <GearIcon size={18} color={p.ink2} />
     </IconButton>} />
-    <FlatList data={rows} keyExtractor={row => row.item.id} ListHeaderComponent={header}
+    {settings && <View style={[styles.settings, { backgroundColor: p.sidebar }]}>
+      <Text style={[typeScale.settingsRow, { color: p.ink }]}>{t('Retention in days')}</Text>
+      <TextInput value={retention} onChangeText={setRetention} style={inputStyle} keyboardType="number-pad"
+        accessibilityLabel={t('Retention in days')} placeholder={String(state?.retentionDays ?? 7)} placeholderTextColor={p.ink3} />
+      <Action label={t('Save retention')} disabled={!state || !client || !!phase || !/^\d+$/.test(retention)}
+        onPress={() => client && void run('Saving…', async () => { await client.retention(Number(retention)); setRetention(''); setNotice('Retention saved') })} />
+    </View>}
+    {available.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" style={styles.deviceStrip} contentContainerStyle={styles.devices}>
+      <Action label={t('All devices')} onPress={() => setTarget('all')} selected={target === 'all'} primary={target === 'all'} />
+      {available.map(device => <Action key={device.deviceId} label={device.name} onPress={() => setTarget(device.deviceId)}
+        selected={target === device.deviceId} primary={target === device.deviceId} />)}
+    </ScrollView>}
+    <FlatList inverted style={styles.timeline} data={conversation} keyExtractor={row => row.item.id} ListHeaderComponent={pending}
       contentContainerStyle={styles.content} refreshing={loading} onRefresh={() => { setError(''); void sync() }}
       keyboardShouldPersistTaps="handled"
+      ListEmptyComponent={!pending ? <Text style={[typeScale.small, { color: p.ink2 }]}>{t(loading ? 'Loading…' : 'No transfers yet')}</Text> : undefined}
       ListFooterComponent={cursor ? <Action label={t('Load older transfers')} onPress={() => void sync(cursor)} /> : undefined}
       renderItem={({ item: row }) => {
         const item = row.item
@@ -333,11 +284,12 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
         const count = item.targets.filter(id => item.receivedBy[id]).length
         const link = openableLink(row.text)
         const expired = item.expiresAt <= Date.now()
-        return <View style={[styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
+        return <View style={[styles.card, outgoing ? styles.outgoing : styles.incoming,
+          { backgroundColor: outgoing ? p.btnTonal : p.card, borderColor: p.line }]}>
           <Text style={[typeScale.small, { color: p.ink2 }]}>{deviceName(item.senderId)} · {displayDate(item.committedAt)}</Text>
           {row.meta?.kind === 'text' && row.text !== undefined ? (
             <Text selectable style={[typeScale.bubble, { color: p.ink }]}>{row.text}</Text>
-          ) : <Text style={[typeScale.settingsRow, { color: p.ink }]}>{row.meta?.name || t(row.error ?? 'Verify the sender to view this transfer.')}</Text>}
+          ) : <Text style={[typeScale.settingsRow, { color: p.ink }]}>{row.meta?.name || t(row.error ?? 'The transfer could not be verified.')}</Text>}
           {row.meta?.kind === 'file' && <Text style={[typeScale.small, { color: p.ink2 }]}>{displaySize(item.size)}</Text>}
           {outgoing ? <>
             <Text style={[typeScale.small, { color: p.ink2 }]}>{t('Received {count}/{total}', { count, total: item.targets.length })}</Text>
@@ -348,17 +300,43 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
             {row.text !== undefined && <Action label={t('Copy')} onPress={() => void Clipboard.setStringAsync(row.text!).catch(failure => setError(errorMessage(failure)))} />}
             {link && <Action label={t('Open link')} onPress={() => void Linking.openURL(link).catch(failure => setError(errorMessage(failure)))} />}
             {row.meta?.kind === 'file' && <Action label={t('Save file')} disabled={!!phase || expired} onPress={() => save(row)} />}
-            {!row.meta && targetDevices.some(device => device.deviceId === item.senderId) && <Action
-              label={t('Verify device')} onPress={() => selectDevice(targetDevices.find(device => device.deviceId === item.senderId)!)} />}
           </View>
         </View>
       }} />
+    <View style={[styles.composer, { backgroundColor: p.main, borderColor: p.line }]}>
+      {state && targets.length === 0 && <Text style={[typeScale.small, { color: p.ink2 }]}>
+        {t(available.length ? 'Choose a device to send a message or file.' : state.devices.length > 1
+          ? 'The device keys have changed.' : 'Sign in to the same relay account on another device.')}
+      </Text>}
+      {phase && <View style={styles.actions} accessibilityLiveRegion="polite">
+        <ActivityIndicator color={p.accent} />
+        <Text style={[typeScale.small, { color: p.ink2 }]}>{t(phase.label)}{phase.total > 0 ? ' ' + displaySize(phase.bytes) + ' / ' + displaySize(phase.total) : ''}</Text>
+      </View>}
+      {error ? <Text style={[typeScale.small, { color: p.danger }]} accessibilityRole="alert">{t(error)}</Text> : null}
+      {notice ? <Text style={[typeScale.small, { color: p.ink2 }]} accessibilityLiveRegion="polite">{t(notice)}</Text> : null}
+      <View style={styles.composerRow}>
+        <Action label={t('Select files')} onPress={choose} disabled={!!phase || targets.length === 0} />
+        <TextInput value={draft} onChangeText={value => { if (target) setDrafts(current => ({ ...current, [target]: value })) }}
+          editable={targets.length > 0} style={[inputStyle, styles.draft]} multiline
+          accessibilityLabel={t('Text or link')} placeholder={t('Text or link')} placeholderTextColor={p.ink3} />
+        <Action label={t('Send')} primary onPress={() => send([{ text: draft }])} disabled={!!phase || targets.length === 0 || !draft.trim()} />
+      </View>
+    </View>
   </>
 }
 
 const styles = StyleSheet.create({
   content: { padding: 14, gap: 12 },
   card: { padding: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.card, marginBottom: 10 },
+  incoming: { alignSelf: 'flex-start', maxWidth: '92%' },
+  outgoing: { alignSelf: 'flex-end', maxWidth: '92%' },
+  deviceStrip: { flexGrow: 0 },
+  devices: { paddingHorizontal: 14, paddingVertical: 8, gap: 8 },
+  settings: { padding: 14, gap: 8 },
+  timeline: { flex: 1 },
+  composer: { paddingHorizontal: 14, paddingVertical: 10, gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  composerRow: { gap: 8, flexDirection: 'row', alignItems: 'flex-end' },
+  draft: { flex: 1, maxHeight: 120 },
   input: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.input, minHeight: 44 },
   actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   button: { paddingHorizontal: 12, minHeight: 44, borderRadius: radius.buttonSm, justifyContent: 'center' },

@@ -7,10 +7,11 @@ import { fetch } from 'expo/fetch'
 import * as SecureStore from 'expo-secure-store'
 import { relayAccountServer } from '../../godbot/link/account.ts'
 import type { RelayAccountSession } from './relay-account.ts'
+import { accountTransferState, reconcileTransferKeys, type TransferState } from './transfer-directory.ts'
 import {
   decryptTransferChunk, decryptTransferMeta, encryptTransferChunk, encryptTransferMeta,
   matchingTransferKeys, newTransferSecrets, openTransferKey, publicTransferKeys, signTransfer,
-  transferChunkCount, transferChunkSize, transferFingerprint, transferID, transferTagSize,
+  transferChunkCount, transferChunkSize, transferID, transferTagSize,
   verifyTransferSignature, wrapTransferKey, type SignedTransfer, type TransferKeys, type TransferMeta, type TransferSecrets,
 } from './transfer-crypto.ts'
 
@@ -20,18 +21,7 @@ type Progress = (bytes: number, total: number) => void
 const transferProfile = /^transfer\.[0-9a-f]{64}$/
 const activeDirectories = new Set<string>()
 const pendingSecrets = new Map<string, Promise<TransferSecrets>>()
-
-export interface TransferDevice extends TransferKeys {
-  deviceId: string
-  name: string
-}
-
-export interface TransferState {
-  accountId: string
-  deviceId: string
-  retentionDays: number
-  devices: TransferDevice[]
-}
+const pendingPins = new Map<string, Promise<TransferKeys | undefined>>()
 
 export interface TransferItem extends SignedTransfer {
   signature: string
@@ -176,9 +166,9 @@ export class TransferClient {
   private readonly root: Directory
   private readonly keyScope: string
   private registered = false
+  private directory?: TransferState
   private pruneAt = 0
   readonly keys: TransferKeys
-  readonly code: string
 
   private constructor(session: TokenSession, signal: AbortSignal, keyScope: string, secrets: TransferSecrets) {
     this.session = session
@@ -186,11 +176,11 @@ export class TransferClient {
     this.keyScope = keyScope
     this.secrets = secrets
     this.keys = publicTransferKeys(secrets)
-    this.code = transferFingerprint(this.keys)
-    this.root = privateDir(Paths.document, keyScope)
+    this.root = new Directory(Paths.document, keyScope)
   }
 
   static async open(session: TokenSession, signal: AbortSignal): Promise<TransferClient> {
+    if (signal.aborted) throw new Error('Transfer interrupted.')
     const scope = bytesToHex(sha256(new TextEncoder().encode([session.server, session.accountId, session.deviceId].join('\n'))))
     const keyScope = 'transfer.' + scope
     let load = pendingSecrets.get(keyScope)
@@ -198,7 +188,9 @@ export class TransferClient {
       load = readSecrets(keyScope).finally(() => { pendingSecrets.delete(keyScope) })
       pendingSecrets.set(keyScope, load)
     }
-    return new TransferClient(session, signal, keyScope, await load)
+    const secrets = await load
+    if (signal.aborted) throw new Error('Transfer interrupted.')
+    return new TransferClient(session, signal, keyScope, secrets)
   }
 
   private async request(suffix: string, { method = 'GET', body }: RequestOptions = {}): Promise<Response> {
@@ -224,18 +216,18 @@ export class TransferClient {
     await response.body?.cancel().catch(() => {})
   }
 
-  async state(): Promise<TransferState> {
+  async register(): Promise<void> {
     if (!this.registered) {
       await this.discard('/device', { method: 'PUT', body: this.keys })
       this.registered = true
     }
-    const state = await (await this.request('/state')).json() as TransferState
-    if (state.accountId !== this.session.accountId || state.deviceId !== this.session.deviceId ||
-        !Array.isArray(state.devices) || !Number.isSafeInteger(state.retentionDays) || state.retentionDays <= 0 ||
-        state.devices.some(device => !transferID.test(device.deviceId) || typeof device.name !== 'string')) {
-      throw new Error('Invalid transfer account state.')
-    }
-    return state
+  }
+
+  async state(): Promise<TransferState> {
+    await this.register()
+    const raw: unknown = await (await this.request('/state')).json()
+    this.directory = accountTransferState(raw, this.session, this.keys)
+    return this.directory
   }
 
   async retention(days: number): Promise<void> {
@@ -253,19 +245,28 @@ export class TransferClient {
     return saved === null ? undefined : JSON.parse(saved)
   }
 
-  async isTrusted(device: TransferDevice): Promise<boolean> {
-    const pin = await this.pin(device.deviceId)
-    return pin !== undefined && matchingTransferKeys(pin, device)
+  async isAvailable(deviceId: string): Promise<boolean> {
+    const listed = this.directory?.devices.find(device => device.deviceId === deviceId)
+    if (!listed || deviceId === this.session.deviceId) return false
+    const known = await this.pin(deviceId)
+    return !known || matchingTransferKeys(known, listed)
   }
 
-  async trust(device: TransferDevice, code: string): Promise<void> {
-    if (transferFingerprint(device) !== code.replace(/\s+/g, '').toLowerCase()) {
-      throw new Error('The device verification code did not match.')
+  private async deviceKeys(deviceId: string, listed: TransferKeys | undefined): Promise<TransferKeys | undefined> {
+    if (deviceId === this.session.deviceId) return this.keys
+    const scope = this.keyForPin(deviceId)
+    const previous = pendingPins.get(scope)
+    const update = (previous ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      const known = await this.pin(deviceId)
+      const keys = reconcileTransferKeys(known, listed)
+      if (this.signal.aborted) throw new Error('Transfer interrupted.')
+      if (!known && keys) await SecureStore.setItemAsync(scope, JSON.stringify(keys))
+      return keys
+    })
+    pendingPins.set(scope, update)
+    try { return await update } finally {
+      if (pendingPins.get(scope) === update) pendingPins.delete(scope)
     }
-    const keys: TransferKeys = { encryptionKey: device.encryptionKey, signingKey: device.signingKey }
-    const known = await this.pin(device.deviceId)
-    if (known && !matchingTransferKeys(known, keys)) throw new Error('The device keys have changed.')
-    await SecureStore.setItemAsync(this.keyForPin(device.deviceId), JSON.stringify(keys))
   }
 
   private outbox(id?: string): Directory {
@@ -288,19 +289,26 @@ export class TransferClient {
     return result.sort((a, b) => b.createdAt - a.createdAt)
   }
 
-  async stage(source: { file: File } | { text: string }, targets: TransferDevice[], progress: Progress): Promise<TransferJob> {
-    if (targets.length === 0 || !(await Promise.all(targets.map(device => this.isTrusted(device)))).every(Boolean)) {
-      throw new Error('Verify a device before sending to it.')
-    }
+  async stage(source: { file: File } | { text: string }, targetIds: string[], progress: Progress): Promise<TransferJob> {
+    if (!targetIds.length || new Set(targetIds).size !== targetIds.length) throw new Error('Choose a device to send a message or file.')
+    const directoryState = await this.state()
+    const targets = await Promise.all(targetIds.map(async deviceId => {
+      const listed = directoryState.devices.find(device => device.deviceId === deviceId)
+      if (deviceId === this.session.deviceId || !listed) {
+        throw new Error('The transfer destination is unavailable on this account.')
+      }
+      const keys = await this.deviceKeys(deviceId, listed)
+      if (!keys) throw new Error('The transfer destination is unavailable on this account.')
+      return { deviceId, keys }
+    }))
     const id = randomUUID()
     const dataKey = randomBytes(32)
-    const targetIds = targets.map(device => device.deviceId)
     const envelopes: Record<string, string> = {}
     const directory = this.outbox(id)
     directory.create()
     activeDirectories.add(directory.uri)
     try {
-      for (const device of targets) envelopes[device.deviceId] = wrapTransferKey(dataKey, device, id, device.deviceId)
+      for (const { deviceId, keys } of targets) envelopes[deviceId] = wrapTransferKey(dataKey, keys, id, deviceId)
       envelopes[this.session.deviceId] = wrapTransferKey(dataKey, this.keys, id, this.session.deviceId)
       const name = 'file' in source ? source.file.name : ''
       const kind = 'file' in source ? 'file' : 'text'
@@ -413,9 +421,10 @@ export class TransferClient {
   }
 
   private async openItem(item: TransferItem): Promise<{ meta: TransferMeta; key: Uint8Array } | null> {
-    const keys = await this.pin(item.senderId)
-    if (!keys) return null
     if (item.senderId !== this.session.deviceId && !item.targets.includes(this.session.deviceId)) throw new Error('Invalid transfer destination.')
+    const listed = this.directory?.devices.find(device => device.deviceId === item.senderId)
+    const keys = await this.pin(item.senderId) ?? await this.deviceKeys(item.senderId, listed)
+    if (!keys) return null
     if (!verifyTransferSignature(this.session.accountId, item, item.signature, keys)) throw new Error('The transfer could not be verified.')
     const key = openTransferKey(item.envelope, this.secrets, item.id, this.session.deviceId)
     try {
@@ -435,7 +444,7 @@ export class TransferClient {
 
   async receive(item: TransferItem, progress?: Progress): Promise<File> {
     const opened = await this.openItem(item)
-    if (!opened) throw new Error('Verify a device before receiving from it.')
+    if (!opened) throw new Error('The transfer sender is unavailable on this account.')
     const { key, meta } = opened
     let directory: Directory | undefined
     try {

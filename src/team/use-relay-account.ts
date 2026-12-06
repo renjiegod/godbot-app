@@ -7,6 +7,7 @@ import {
   revokeRelayDevice, signInToRelay, startRelayGitHub,
   type PendingGitHubLogin, type RelayAccountSession, type RelayCredentials,
 } from './relay-account.ts'
+import { TransferClient, TransferError } from './transfers.ts'
 
 const DEVICE_REFRESH_MS = 15_000
 
@@ -103,6 +104,35 @@ export function useRelayAccount(enabled: boolean) {
     const state = AppState.addEventListener('change', next => { if (next === 'active') refresh(false) })
     return () => { clearInterval(interval); state.remove() }
   }, [refresh, session])
+
+  useEffect(() => {
+    if (!session) return
+    const controller = new AbortController()
+    let settled = false
+    let inFlight = false
+    const register = () => {
+      if (settled || inFlight || controller.signal.aborted || activeSession.current !== session) return
+      inFlight = true
+      const attempt = new AbortController()
+      const abort = () => attempt.abort()
+      controller.signal.addEventListener('abort', abort, { once: true })
+      const timeout = setTimeout(abort, 12_000)
+      void TransferClient.open(session, attempt.signal).then(client => client.register()).then(() => {
+        settled = true
+      }).catch(failure => {
+        // Older relays can still provide account sign-in and device management.
+        if (failure instanceof TransferError && failure.status === 404) settled = true
+      }).finally(() => {
+        clearTimeout(timeout)
+        controller.signal.removeEventListener('abort', abort)
+        inFlight = false
+      })
+    }
+    register()
+    const interval = setInterval(() => { if (AppState.currentState === 'active') register() }, DEVICE_REFRESH_MS)
+    const state = AppState.addEventListener('change', next => { if (next === 'active') register() })
+    return () => { controller.abort(); clearInterval(interval); state.remove() }
+  }, [session])
 
   const persistLogin = async (signedIn: RelayAccountSession, signal?: AbortSignal): Promise<boolean> => {
     try {
