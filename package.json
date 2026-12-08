@@ -61,6 +61,7 @@
     "e2e:demo": "node e2e/demo-check.mjs",
     "e2e:fake-host": "node e2e/fake-host.mjs",
     "e2e:pages": "node e2e/pages.mjs",
+    "e2e:message-queue": "node e2e/message-queue.mjs",
     "e2e:incompatible": "node e2e/incompatible.mjs"
   },
   "private": true,

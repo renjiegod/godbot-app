@@ -138,6 +138,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const id = bot?.id ?? room?.id ?? ''
   const targetKey = `${computer?.hostDeviceId ?? ''}:${room !== undefined ? 'room' : 'bot'}:${id}`
   const supportsQueue = hello?.capabilities.includes('chat-queue') === true
+  const supportsQueueUpdate = hello?.capabilities.includes('chat-queue-update') === true
   const activePart = boardPart ?? bot?.sessionId ?? (supportsQueue ? room?.sessionId : undefined)
   const chatKey = (activePart === undefined ? targetKey : `${targetKey}:${activePart}`) + (boardPart ? ':board:'+(boardMessage??boardTurn??'') : '')
   const cached = pages.get(chatKey)
@@ -688,9 +689,10 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       {boardReference && page && !anchoredItems(items, boardMessage, boardTurn).length
         ? <Text accessibilityRole="text" style={{paddingHorizontal:12,color:p.ink2}}>{t(boardMessage == null && boardTurn == null
           ? 'This record identifies the conversation only.' : 'The linked message is unavailable.')}</Text> : null}
-      {queue && queue.items.length > 0 && !gone ? <MessageQueue key={chatKey} queue={queue} writable={online && !sessionReadOnly && !team?.readOnly}
+      {queue && queue.items.length > 0 && !gone ? <MessageQueue key={`queue:${chatKey}`} queue={queue} writable={online && !sessionReadOnly && !team?.readOnly}
         onSteer={itemId => call('chat-queue-steer', { sessionId: queue.sessionId, itemId })}
-        refresh={() => { if (latestKey.current === chatKey) void refresh(generation.current) }} /> : null}
+        onUpdate={supportsQueueUpdate ? (itemId, action) => call('chat-queue-update', { sessionId: queue.sessionId, itemId, action }) : undefined}
+        refresh={async () => { if (latestKey.current === chatKey) await refresh(generation.current) }} /> : null}
       {online && hello && !supportsQueue && running && !sessionReadOnly && !team?.readOnly ?
         <Text style={[type.caption, { color: p.ink2, marginHorizontal: 16 }]}>{t('Update the Godbot host to see queued messages and use Send now.')}</Text> : null}
       {boardPart && sessionReadOnly ? <Text style={{padding:12,color:p.ink2}}>{t('Read only')}</Text> : sessionReadOnly || team?.readOnly ? (
