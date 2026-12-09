@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, AppState, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GodbotNative } from '../../modules/godbot-native/index.ts'
 import * as Clipboard from 'expo-clipboard'
@@ -13,6 +14,7 @@ import { t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 import { ArrowDownIcon, GearIcon } from '../ui/icons.tsx'
 import { IconButton } from '../ui/buttons.tsx'
+import { ImageViewer } from '../ui/image-viewer.tsx'
 import { BackRow } from './manage.tsx'
 
 interface Props {
@@ -59,10 +61,12 @@ function shortDevice(id: string): string {
 }
 
 type ReadImage = (item: TransferItem, visible: () => boolean) => Promise<File | null>
+type PreviewImage = { uri: string; name: string }
 
-function TransferMessage({ row, outgoing, deviceName, received, showTime, busy, readImage, save, report }: {
+function TransferMessage({ row, outgoing, deviceName, received, showTime, busy, readImage, save, report, onPreview }: {
   row: VisibleItem; outgoing: boolean; deviceName: (id: string) => string; received: boolean; showTime: boolean; busy: boolean
   readImage: ReadImage; save: (row: VisibleItem, file?: File) => void; report: (error: string) => void
+  onPreview: (image: PreviewImage) => void
 }) {
   const { p } = useTheme()
   const screen = useWindowDimensions()
@@ -96,24 +100,39 @@ function TransferMessage({ row, outgoing, deviceName, received, showTime, busy, 
       : photo.file.base64().then(data => Clipboard.setImageAsync(data))
     void result.catch(() => report('Could not copy the image.'))
   }
-  const imageActions = () => Alert.alert(meta?.name || t('File'), undefined, [
+  const name = meta?.name || t('File')
+  const imageActions = () => Alert.alert(name, undefined, [
     { text: t('Cancel'), style: 'cancel' },
     { text: t('Copy image'), onPress: copy },
     { text: t('Save image as…'), onPress: () => save(row, photo?.file) },
   ], { cancelable: true })
+  const openPhoto = () => { if (photo) onPreview({ uri: photo.file.uri, name }) }
+  const photoGesture = Gesture.Race(
+    Gesture.Tap().numberOfTaps(2).enabled(!busy).runOnJS(true).onEnd((_, success) => {
+      if (success) openPhoto()
+    }),
+    Gesture.LongPress().enabled(!busy).runOnJS(true).onStart(imageActions),
+  )
   const link = openableLink(row.text)
   const count = item.targets.filter(id => item.receivedBy[id]).length
   const file = meta?.kind === 'file'
-  const displayedPhoto = photo && !expired
+  const displayedPhoto = expired ? null : photo
   return <View style={styles.messageRow}>
     {showTime && <Text style={[styles.time, typeScale.caption, { color: p.ink2 }]}>{displayDate(item.committedAt)}</Text>}
     <View style={[styles.message, outgoing ? styles.outgoing : styles.incoming]}>
       <Text style={[typeScale.caption, { color: p.ink2 }]}>{deviceName(item.senderId)}</Text>
-      {displayedPhoto ? <Pressable accessibilityRole="imagebutton" accessibilityLabel={meta?.name || t('File')}
-        disabled={busy} onPress={imageActions} onLongPress={imageActions}>
-        <Image source={{ uri: photo.file.uri }} resizeMode="contain" resizeMethod="resize" onError={() => setPhoto(null)}
-          style={[styles.photo, thumbnailSize(photo.width, photo.height, screen.width)]} />
-      </Pressable> : <View style={[styles.bubble, { backgroundColor: outgoing ? '#58d995' : p.bubble }]}>
+      {displayedPhoto ? <GestureDetector gesture={photoGesture}>
+        <View accessible accessibilityRole="imagebutton" accessibilityLabel={name} accessibilityState={{ disabled: busy }}
+          accessibilityActions={[{ name: 'activate', label: t('Enlarge image') }, { name: 'longpress', label: t('Image actions') }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (busy) return
+            if (nativeEvent.actionName === 'activate') openPhoto()
+            if (nativeEvent.actionName === 'longpress') imageActions()
+          }}>
+          <Image source={{ uri: displayedPhoto.file.uri }} resizeMode="contain" resizeMethod="resize" onError={() => setPhoto(null)}
+            style={[styles.photo, thumbnailSize(displayedPhoto.width, displayedPhoto.height, screen.width)]} />
+        </View>
+      </GestureDetector> : <View style={[styles.bubble, { backgroundColor: outgoing ? '#58d995' : p.bubble }]}>
         {row.text !== undefined ? <Text selectable style={[typeScale.bubble, { color: outgoing ? '#102c20' : p.ink }]}>{row.text}</Text>
           : <Text style={[typeScale.settingsRow, { color: outgoing ? '#102c20' : p.ink }]}>{meta?.name || t(row.error ?? 'The transfer could not be verified.')}</Text>}
         {file && <Text style={[typeScale.caption, { color: outgoing ? '#214b36' : p.ink2 }]}>{displaySize(item.size)}</Text>}
@@ -172,6 +191,7 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
   const [phase, setPhase] = useState<Bytes | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [preview, setPreview] = useState<PreviewImage | null>(null)
   const pulling = useRef(false)
   const historyLoaded = useRef(false)
   const operation = useRef(false)
@@ -373,8 +393,9 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
           new Date(previous.committedAt).toDateString() !== new Date(row.item.committedAt).toDateString()
         return <TransferMessage row={row} outgoing={row.item.senderId === account.deviceId} deviceName={deviceName}
           received={!!row.item.receivedBy[account.deviceId] || localReceipts.has(row.item.id) || row.text !== undefined}
-          showTime={showTime} busy={!!phase} readImage={readImage} save={save} report={setError} />
+          showTime={showTime} busy={!!phase} readImage={readImage} save={save} report={setError} onPreview={setPreview} />
       }} />
+    {preview && <ImageViewer uri={preview.uri} label={preview.name} onClose={() => setPreview(null)} />}
     <View style={[styles.composer, { backgroundColor: p.main, borderColor: p.line }]}>
       {state && targets.length === 0 && <Text style={[typeScale.small, { color: p.ink2 }]}>
         {t(available.length ? 'Choose a device to send a message or file.' : state.devices.length > 1

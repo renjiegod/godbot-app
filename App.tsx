@@ -257,10 +257,12 @@ function Boot() {
   return <>
     {content}
     {transferOpen && <Modal onRequestClose={closeTransfer} statusBarTranslucent navigationBarTranslucent>
-      <SafeAreaProvider>
-        <ThemeProvider><FileTransfer account={account} onClose={closeTransfer}
-          onSignIn={() => { closeTransfer(); setAccountOpen(true) }} /></ThemeProvider>
-      </SafeAreaProvider>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <SafeAreaProvider>
+          <ThemeProvider><FileTransfer account={account} onClose={closeTransfer}
+            onSignIn={() => { closeTransfer(); setAccountOpen(true) }} /></ThemeProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
     </Modal>}
   </>
 }

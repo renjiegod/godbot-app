@@ -7,6 +7,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop, SvgXml } from 'react-native-svg'
 import { lexer, type Token, type Tokens } from 'marked'
 import { useTeam } from '../../team/context.tsx'
 import { t } from '../../ui/i18n.ts'
+import { ImageViewer } from '../../ui/image-viewer.tsx'
 import { MONO, radius, type as typeScale, type Palette } from '../../ui/tokens.ts'
 import {
   computeTableWidths,
@@ -323,7 +324,6 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
   const [open, setOpen] = useState(false)
   const [epoch, setEpoch] = useState(mdImageEpoch)
   const lastKeyRef = useRef(cacheKey)
-  const insets = useSafeAreaInsets()
 
   useEffect(() => {
     const sync = (next: number) => setEpoch(next)
@@ -417,14 +417,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
           <View style={styles.imgFallback}><Text style={[typeScale.caption, { color: ink.muted }]}>{alt || t('Image')}</Text></View>
         )}
       </Pressable>
-      <Modal visible={open && loaded?.uri !== undefined} animationType="fade" transparent onRequestClose={() => setOpen(false)} statusBarTranslucent>
-        <Pressable onPress={() => setOpen(false)} style={styles.imgViewer}>
-          {loaded?.uri ? <Image source={{ uri: loaded.uri }} style={{ width: '100%', height: '82%' }} resizeMode="contain" /> : null}
-          <Pressable onPress={() => setOpen(false)} style={[styles.imgClose, { top: insets.top + 10 }]}>
-            <Text style={[typeScale.settingsRow, { color: '#fff' }]}>{t('Done')}</Text>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {open && loaded?.uri && <ImageViewer uri={loaded.uri} label={alt || t('Image')} onClose={() => setOpen(false)} />}
     </View>
   )
 }
@@ -536,6 +529,4 @@ const styles = StyleSheet.create({
   modalHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 10 },
   imgFrame: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   imgFallback: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 8 },
-  imgViewer: { flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' },
-  imgClose: { position: 'absolute', right: 16, paddingHorizontal: 12, paddingVertical: 6 },
 })

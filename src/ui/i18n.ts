@@ -70,6 +70,8 @@ const MOBILE_ZH: Record<string, string> = {
   'Downloading…': '正在下载…',
   'Saving file…': '正在保存文件…',
   'Retry image preview': '重新加载图片',
+  'Enlarge image': '放大图片',
+  'Image actions': '图片操作',
   'Could not copy the image.': '未能复制图片。',
   'Save file': '保存文件',
   'File saved': '已保存文件',
