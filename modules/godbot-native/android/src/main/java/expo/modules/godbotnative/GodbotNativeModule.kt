@@ -114,6 +114,10 @@ class GodbotNativeModule : Module() {
       }
     }
 
+    AsyncFunction("copyTransferImage") { fileUri: String, label: String ->
+      copyTransferImage(context, fileUri, label)
+    }
+
     Function("appUpdateDownload") { appUpdate.status() }
 
     Function("startAppUpdateDownload") { url: String, manifestJson: String ->

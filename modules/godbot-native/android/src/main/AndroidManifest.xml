@@ -47,7 +47,7 @@
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
       </intent-filter>
     </receiver>
-    <!-- Hands a downloaded update to the system package installer. -->
+    <!-- Shares verified update packages and images explicitly copied to the clipboard. -->
     <provider
       android:name="expo.modules.godbotnative.GodbotFileProvider"
       android:authorities="${applicationId}.godbot.files"

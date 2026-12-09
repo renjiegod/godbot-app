@@ -165,6 +165,7 @@ export class TransferClient {
   private readonly secrets: TransferSecrets
   private readonly root: Directory
   private readonly keyScope: string
+  private readonly receiving = new Map<string, Promise<File>>()
   private registered = false
   private directory?: TransferState
   private pruneAt = 0
@@ -446,7 +447,17 @@ export class TransferClient {
     return opened.meta
   }
 
-  async receive(item: TransferItem, progress?: Progress): Promise<File> {
+  receive(item: TransferItem, progress?: Progress): Promise<File> {
+    // The image preview and a save action can request the same verified payload.
+    const key = item.id + ':' + item.signature
+    const active = this.receiving.get(key)
+    if (active) return active
+    const next = this.receiveFile(item, progress).finally(() => this.receiving.delete(key))
+    this.receiving.set(key, next)
+    return next
+  }
+
+  private async receiveFile(item: TransferItem, progress?: Progress): Promise<File> {
     const opened = await this.openItem(item)
     if (!opened) throw new Error('The transfer sender is unavailable on this account.')
     const { key, meta } = opened

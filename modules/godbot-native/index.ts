@@ -28,6 +28,7 @@ export interface GodbotNativeModule {
    * Resolves which one opened: 'maker' or 'app'.
    */
   openAutoStartSettings(): string
+  copyTransferImage(fileUri: string, label: string): Promise<void>
   appUpdateDownload(): NativeAppUpdateDownload | null
   startAppUpdateDownload(url: string, manifestJson: string): number | null
   removeAppUpdateDownload(id: number): void

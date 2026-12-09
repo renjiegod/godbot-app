@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, AppState, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { GodbotNative } from '../../modules/godbot-native/index.ts'
 import * as Clipboard from 'expo-clipboard'
 import { Directory, File } from 'expo-file-system'
 import type { RelayAccountSession } from '../team/relay-account.ts'
 import { TransferClient, exportTransfer, type TransferItem, type TransferJob } from '../team/transfers.ts'
+import { isTransferImage, thumbnailSize } from '../team/transfer-image.ts'
 import type { TransferDevice, TransferState } from '../team/transfer-directory.ts'
 import type { TransferMeta } from '../team/transfer-crypto.ts'
 import { t } from '../ui/i18n.ts'
@@ -54,6 +56,81 @@ function displayDate(epoch: number): string {
 
 function shortDevice(id: string): string {
   return id.slice(-6)
+}
+
+type ReadImage = (item: TransferItem, visible: () => boolean) => Promise<File | null>
+
+function TransferMessage({ row, outgoing, deviceName, received, showTime, busy, readImage, save, report }: {
+  row: VisibleItem; outgoing: boolean; deviceName: (id: string) => string; received: boolean; showTime: boolean; busy: boolean
+  readImage: ReadImage; save: (row: VisibleItem, file?: File) => void; report: (error: string) => void
+}) {
+  const { p } = useTheme()
+  const screen = useWindowDimensions()
+  const [details, setDetails] = useState(false)
+  const [photo, setPhoto] = useState<{ file: File; width: number; height: number } | null>(null)
+  const [loadingPhoto, setLoadingPhoto] = useState(false)
+  const { item, meta } = row
+  const expired = item.expiresAt <= Date.now()
+  const wantsPhoto = isTransferImage(meta) && !expired
+  const latest = useRef(item)
+  latest.current = item
+  useEffect(() => {
+    setPhoto(null)
+    setLoadingPhoto(wantsPhoto)
+    if (!wantsPhoto) return
+    let visible = true
+    void readImage(latest.current, () => visible).then(async file => {
+      if (!visible || !file) return
+      const { width, height } = await Image.getSize(file.uri)
+      if (visible && width > 0 && height > 0) setPhoto({ file, width, height })
+    }).catch(() => { /* The file card still offers the original if the image cannot be decoded. */ })
+      .finally(() => { if (visible) setLoadingPhoto(false) })
+    return () => { visible = false }
+  }, [item.id, item.signature, wantsPhoto, readImage])
+
+  const copy = () => {
+    if (!photo) return
+    const result = GodbotNative?.copyTransferImage
+      ? GodbotNative.copyTransferImage(photo.file.uri, meta?.name || t('File'))
+      : photo.file.base64().then(data => Clipboard.setImageAsync(data))
+    void result.catch(() => report('Could not copy the image.'))
+  }
+  const imageActions = () => Alert.alert(meta?.name || t('File'), undefined, [
+    { text: t('Cancel'), style: 'cancel' },
+    { text: t('Copy image'), onPress: copy },
+    { text: t('Save image as…'), onPress: () => save(row, photo?.file) },
+  ], { cancelable: true })
+  const link = openableLink(row.text)
+  const count = item.targets.filter(id => item.receivedBy[id]).length
+  const file = meta?.kind === 'file'
+  const displayedPhoto = photo && !expired
+  return <View style={styles.messageRow}>
+    {showTime && <Text style={[styles.time, typeScale.caption, { color: p.ink2 }]}>{displayDate(item.committedAt)}</Text>}
+    <View style={[styles.message, outgoing ? styles.outgoing : styles.incoming]}>
+      <Text style={[typeScale.caption, { color: p.ink2 }]}>{deviceName(item.senderId)}</Text>
+      {displayedPhoto ? <Pressable accessibilityRole="imagebutton" accessibilityLabel={meta?.name || t('File')}
+        disabled={busy} onPress={imageActions} onLongPress={imageActions}>
+        <Image source={{ uri: photo.file.uri }} resizeMode="contain" resizeMethod="resize" onError={() => setPhoto(null)}
+          style={[styles.photo, thumbnailSize(photo.width, photo.height, screen.width)]} />
+      </Pressable> : <View style={[styles.bubble, { backgroundColor: outgoing ? '#58d995' : p.bubble }]}>
+        {row.text !== undefined ? <Text selectable style={[typeScale.bubble, { color: outgoing ? '#102c20' : p.ink }]}>{row.text}</Text>
+          : <Text style={[typeScale.settingsRow, { color: outgoing ? '#102c20' : p.ink }]}>{meta?.name || t(row.error ?? 'The transfer could not be verified.')}</Text>}
+        {file && <Text style={[typeScale.caption, { color: outgoing ? '#214b36' : p.ink2 }]}>{displaySize(item.size)}</Text>}
+        {file && <Action label={t(loadingPhoto ? 'Downloading…' : 'Save file')} disabled={loadingPhoto || busy || expired} onPress={() => save(row)} />}
+      </View>}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: details }} hitSlop={4} onPress={() => setDetails(!details)}>
+        <Text style={[typeScale.caption, { color: p.ink2 }]}>
+          {outgoing ? t('Received {count}/{total}', { count, total: item.targets.length }) : t(received || photo ? 'Received' : 'Ready to receive')} {details ? '▴' : '▾'}
+        </Text>
+      </Pressable>
+      {details && <View style={styles.messageDetails}>
+        {outgoing && <Text style={[typeScale.small, { color: p.ink2 }]}>{item.targets.map(id => deviceName(id) + ' · ' + t(item.receivedBy[id] ? 'Received' : 'Waiting to receive')).join('\n')}</Text>}
+        <Text style={[typeScale.caption, { color: p.ink2 }]}>{expired ? t('Expired') : t('Expires {date}', { date: displayDate(item.expiresAt) })}</Text>
+        {row.text !== undefined && <Action label={t('Copy')} onPress={() => void Clipboard.setStringAsync(row.text!).catch(failure => report(errorMessage(failure)))} />}
+      </View>}
+      {link && <Action label={t('Open link')} onPress={() => void Linking.openURL(link).catch(failure => report(errorMessage(failure)))} />}
+    </View>
+  </View>
 }
 
 export function FileTransfer({ account, onClose, onSignIn }: Props) {
@@ -224,11 +301,18 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
       if (!result.canceled) send(result.result.map(file => ({ file })))
     }).catch(failure => setError(errorMessage(failure)))
   }
-  const save = (row: VisibleItem) => {
+  // FlatList may mount several images at once. Keep decryption ordered and skip rows scrolled away before their turn.
+  const photoQueue = useRef(Promise.resolve())
+  const readImage: ReadImage = useCallback((item, visible) => {
+    const next = photoQueue.current.then(() => client && visible() ? client.receive(item) : null)
+    photoQueue.current = next.then(() => {}, () => {})
+    return next
+  }, [client])
+  const save = (row: VisibleItem, receivedFile?: File) => {
     const meta = row.meta
     if (!client || !meta) return
     void run('Downloading…', async () => {
-      const file = await client.receive(row.item, progress('Downloading…'))
+      const file = receivedFile ?? await client.receive(row.item, progress('Downloading…'))
       setLocalReceipts(previous => new Set(previous).add(row.item.id))
       const directory = await Directory.pickDirectoryAsync().catch(() => null)
       if (directory) {
@@ -278,30 +362,13 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
       keyboardShouldPersistTaps="handled"
       ListEmptyComponent={!pending ? <Text style={[typeScale.small, { color: p.ink2 }]}>{t(loading ? 'Loading…' : 'No transfers yet')}</Text> : undefined}
       ListFooterComponent={cursor ? <Action label={t('Load older transfers')} onPress={() => void sync(cursor)} /> : undefined}
-      renderItem={({ item: row }) => {
-        const item = row.item
-        const outgoing = item.senderId === account.deviceId
-        const count = item.targets.filter(id => item.receivedBy[id]).length
-        const link = openableLink(row.text)
-        const expired = item.expiresAt <= Date.now()
-        return <View style={[styles.card, outgoing ? styles.outgoing : styles.incoming,
-          { backgroundColor: outgoing ? p.btnTonal : p.card, borderColor: p.line }]}>
-          <Text style={[typeScale.small, { color: p.ink2 }]}>{deviceName(item.senderId)} · {displayDate(item.committedAt)}</Text>
-          {row.meta?.kind === 'text' && row.text !== undefined ? (
-            <Text selectable style={[typeScale.bubble, { color: p.ink }]}>{row.text}</Text>
-          ) : <Text style={[typeScale.settingsRow, { color: p.ink }]}>{row.meta?.name || t(row.error ?? 'The transfer could not be verified.')}</Text>}
-          {row.meta?.kind === 'file' && <Text style={[typeScale.small, { color: p.ink2 }]}>{displaySize(item.size)}</Text>}
-          {outgoing ? <>
-            <Text style={[typeScale.small, { color: p.ink2 }]}>{t('Received {count}/{total}', { count, total: item.targets.length })}</Text>
-            <Text style={[typeScale.small, { color: p.ink2 }]}>{item.targets.map(id => deviceName(id) + ' · ' + t(item.receivedBy[id] ? 'Received' : 'Waiting to receive')).join('\n')}</Text>
-          </> : <Text style={[typeScale.small, { color: p.ink2 }]}>{t(item.receivedBy[account.deviceId] || localReceipts.has(item.id) || row.text !== undefined ? 'Received' : 'Ready to receive')}</Text>}
-          <Text style={[typeScale.small, { color: p.ink2 }]}>{expired ? t('Expired') : t('Expires {date}', { date: displayDate(item.expiresAt) })}</Text>
-          <View style={styles.actions}>
-            {row.text !== undefined && <Action label={t('Copy')} onPress={() => void Clipboard.setStringAsync(row.text!).catch(failure => setError(errorMessage(failure)))} />}
-            {link && <Action label={t('Open link')} onPress={() => void Linking.openURL(link).catch(failure => setError(errorMessage(failure)))} />}
-            {row.meta?.kind === 'file' && <Action label={t('Save file')} disabled={!!phase || expired} onPress={() => save(row)} />}
-          </View>
-        </View>
+      renderItem={({ item: row, index }) => {
+        const previous = conversation[index + 1]?.item
+        const showTime = !previous || row.item.committedAt - previous.committedAt >= 5 * 60_000 ||
+          new Date(previous.committedAt).toDateString() !== new Date(row.item.committedAt).toDateString()
+        return <TransferMessage row={row} outgoing={row.item.senderId === account.deviceId} deviceName={deviceName}
+          received={!!row.item.receivedBy[account.deviceId] || localReceipts.has(row.item.id) || row.text !== undefined}
+          showTime={showTime} busy={!!phase} readImage={readImage} save={save} report={setError} />
       }} />
     <View style={[styles.composer, { backgroundColor: p.main, borderColor: p.line }]}>
       {state && targets.length === 0 && <Text style={[typeScale.small, { color: p.ink2 }]}>
@@ -328,8 +395,14 @@ function TransferInbox({ account, onClose }: { account: RelayAccountSession; onC
 const styles = StyleSheet.create({
   content: { padding: 14, gap: 12 },
   card: { padding: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.card, marginBottom: 10 },
-  incoming: { alignSelf: 'flex-start', maxWidth: '92%' },
-  outgoing: { alignSelf: 'flex-end', maxWidth: '92%' },
+  messageRow: { gap: 8, paddingBottom: 10 },
+  time: { alignSelf: 'center', marginVertical: 6 },
+  message: { gap: 4 },
+  bubble: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, gap: 4 },
+  photo: { borderRadius: 9 },
+  messageDetails: { gap: 4 },
+  incoming: { alignSelf: 'flex-start', alignItems: 'flex-start', maxWidth: '86%' },
+  outgoing: { alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '86%' },
   deviceStrip: { flexGrow: 0 },
   devices: { paddingHorizontal: 14, paddingVertical: 8, gap: 8 },
   settings: { padding: 14, gap: 8 },
