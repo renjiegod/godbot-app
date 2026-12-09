@@ -69,6 +69,7 @@ const MOBILE_ZH: Record<string, string> = {
   'Received {count}/{total}': '已接收 {count}/{total}',
   'Downloading…': '正在下载…',
   'Saving file…': '正在保存文件…',
+  'Retry image preview': '重新加载图片',
   'Copy image': '复制图片',
   'Save image as…': '图片另存为…',
   'Could not copy the image.': '未能复制图片。',

@@ -68,10 +68,11 @@ function TransferMessage({ row, outgoing, deviceName, received, showTime, busy, 
   const screen = useWindowDimensions()
   const [details, setDetails] = useState(false)
   const [photo, setPhoto] = useState<{ file: File; width: number; height: number } | null>(null)
-  const [loadingPhoto, setLoadingPhoto] = useState(false)
+  const [previewAttempt, setPreviewAttempt] = useState(0)
   const { item, meta } = row
   const expired = item.expiresAt <= Date.now()
   const wantsPhoto = isTransferImage(meta) && !expired
+  const [loadingPhoto, setLoadingPhoto] = useState(wantsPhoto)
   const latest = useRef(item)
   latest.current = item
   useEffect(() => {
@@ -86,7 +87,7 @@ function TransferMessage({ row, outgoing, deviceName, received, showTime, busy, 
     }).catch(() => { /* The file card still offers the original if the image cannot be decoded. */ })
       .finally(() => { if (visible) setLoadingPhoto(false) })
     return () => { visible = false }
-  }, [item.id, item.signature, wantsPhoto, readImage])
+  }, [item.id, item.signature, wantsPhoto, readImage, previewAttempt])
 
   const copy = () => {
     if (!photo) return
@@ -116,6 +117,10 @@ function TransferMessage({ row, outgoing, deviceName, received, showTime, busy, 
         {row.text !== undefined ? <Text selectable style={[typeScale.bubble, { color: outgoing ? '#102c20' : p.ink }]}>{row.text}</Text>
           : <Text style={[typeScale.settingsRow, { color: outgoing ? '#102c20' : p.ink }]}>{meta?.name || t(row.error ?? 'The transfer could not be verified.')}</Text>}
         {file && <Text style={[typeScale.caption, { color: outgoing ? '#214b36' : p.ink2 }]}>{displaySize(item.size)}</Text>}
+        {wantsPhoto && !loadingPhoto && <Action label={t('Retry image preview')} disabled={busy} onPress={() => {
+          setLoadingPhoto(true)
+          setPreviewAttempt(attempt => attempt + 1)
+        }} />}
         {file && <Action label={t(loadingPhoto ? 'Downloading…' : 'Save file')} disabled={loadingPhoto || busy || expired} onPress={() => save(row)} />}
       </View>}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: details }} hitSlop={4} onPress={() => setDetails(!details)}>
