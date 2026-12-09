@@ -202,27 +202,34 @@ export function createRpcRequest<TParams>(method: string, params: TParams, id?: 
   return createMessage('rpc.request', { method, params }, id)
 }
 
+// Instantiate at first use so a mobile runtime can install its encoding globals first.
+let frameEncoder: TextEncoder | undefined
+let controlFrameDecoder: TextDecoder | undefined
+let messageDecoder: TextDecoder | undefined
+
+const encodeUtf8 = (text: string): Uint8Array => (frameEncoder ??= new TextEncoder()).encode(text)
+
 export function encodeControlFrame(frame: ControlFrame, limits: ControlFrameByteLimits = {}): string {
   const encoded = JSON.stringify(parseControlFrame(frame))
-  assertControlFrameSize(new TextEncoder().encode(encoded).byteLength, frame.type, limits)
+  assertControlFrameSize(encodeUtf8(encoded).byteLength, frame.type, limits)
   return encoded
 }
 
 export function decodeControlFrame(data: Uint8Array | string, limits: ControlFrameByteLimits = {}): ControlFrame {
-  const encoded = typeof data === 'string' ? new TextEncoder().encode(data) : data
+  const encoded = typeof data === 'string' ? encodeUtf8(data) : data
   if (encoded.byteLength > MAX_RELAY_FRAME_BYTES) throw new Error('Control frame exceeds the Relay frame limit.')
-  const text = typeof data === 'string' ? data : new TextDecoder('utf-8', { fatal: true }).decode(data)
+  const text = typeof data === 'string' ? data : (controlFrameDecoder ??= new TextDecoder('utf-8', { fatal: true })).decode(data)
   const frame = parseControlFrame(JSON.parse(text))
   assertControlFrameSize(encoded.byteLength, frame.type, limits)
   return frame
 }
 
 export function encodeMessage(message: RemoteMessage): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify(message))
+  return encodeUtf8(JSON.stringify(message))
 }
 
 export function decodeMessage(data: Uint8Array | string): RemoteMessage {
-  const text = typeof data === 'string' ? data : new TextDecoder().decode(data)
+  const text = typeof data === 'string' ? data : (messageDecoder ??= new TextDecoder()).decode(data)
   const value: unknown = JSON.parse(text)
   if (!isEnvelope(value) || !(messageTypes as readonly string[]).includes(value.type)) {
     throw new Error('Remote message is invalid.')

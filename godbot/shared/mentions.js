@@ -19,7 +19,7 @@ const ADDRESS_BEFORE = /[a-z0-9_./]/i
 const LITERAL = /```[\s\S]*?(?:```|$)|`[^`\n]*`|\[[^\]\n]*\]\([^)\s]*(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\)/g
 
 const fitsAt = (text, at, word) => text.slice(at, at + word.length).toLowerCase() === word.toLowerCase()
-  && !NAME_GOES_ON.test(text.slice(at + word.length))
+  && !NAME_GOES_ON.test(text.slice(at + word.length, at + word.length + 2))
 const overlaps = (spans, start, end) => spans.some(span => start < span.end && span.start < end)
 
 // What a Bot may be named: something "@" can call without a second reading.
@@ -41,7 +41,7 @@ export function referenceSpans(text, labels = []) {
     const mention = `@${label}`
     for (let at = text.indexOf(mention); at !== -1; at = text.indexOf(mention, at + 1)) {
       const end = at + mention.length
-      if ((at > 0 && ADDRESS_BEFORE.test(text[at - 1])) || NAME_GOES_ON.test(text.slice(end)) || overlaps(spans, at, end)) continue
+      if ((at > 0 && ADDRESS_BEFORE.test(text[at - 1])) || NAME_GOES_ON.test(text.slice(end, end + 2)) || overlaps(spans, at, end)) continue
       spans.push({ start: at, end, label })
       break
     }
