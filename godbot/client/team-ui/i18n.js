@@ -1021,6 +1021,7 @@ const ZH = {
   'The DeepSeek account sign-in has expired.': 'DeepSeek 账号的登录失效了。',
   'Could not reach the model service.': '连不上模型服务。',
   'The agent took too long to respond.': 'Agent 回复超时。',
+  'Waiting for {tool} to finish': '等待 {tool} 完成',
   'The reply is taking longer than usual.': '回复时间比平时更长。',
   'Retrying the reply…': '正在重试回复…',
   'Too many requests. Wait a moment, then try again.': '请求太频繁，稍等一会儿再试。',

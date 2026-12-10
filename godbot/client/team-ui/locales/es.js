@@ -3,6 +3,7 @@
 
 export const ES = {
   'The agent took too long to respond.': 'El agente tardó demasiado en responder.',
+  'Waiting for {tool} to finish': 'Esperando a que termine {tool}',
   'The reply is taking longer than usual.': 'La respuesta está tardando más de lo habitual.',
   'Retrying the reply…': 'Reintentando la respuesta…',
   'A new reply is waiting': "Tienes una nueva respuesta",

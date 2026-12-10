@@ -3,6 +3,7 @@
 
 export const JA = {
   'The agent took too long to respond.': 'エージェントの応答がタイムアウトしました。',
+  'Waiting for {tool} to finish': '{tool} の完了を待っています',
   'The reply is taking longer than usual.': '応答に通常より時間がかかっています。',
   'Retrying the reply…': '応答を再試行しています…',
   'A new reply is waiting': "新しい返信があります",
