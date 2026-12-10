@@ -209,7 +209,7 @@ export function useRelayAccount(enabled: boolean) {
     void Linking.openURL(githubAuthorization.url).catch(() => setError('Could not open GitHub in your browser.'))
   }
 
-  const cancelGitHub = () => { githubLogin.current?.abort() }
+  const cancelGitHub = useCallback(() => { githubLogin.current?.abort() }, [])
 
   const revoke = (id: string) => {
     if (!session) return

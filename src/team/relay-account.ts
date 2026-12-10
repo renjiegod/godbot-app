@@ -25,6 +25,14 @@ export interface RelayCredentials {
   register: boolean
 }
 
+export interface AccountDeviceRow {
+  id: string
+  name: string
+  online: boolean
+  kind: 'workbench' | 'machine' | 'controller'
+  hostDeviceId?: string
+}
+
 export interface PendingGitHubLogin {
   server: string
   flowToken: string
@@ -194,6 +202,19 @@ export async function revokeRelayDevice(session: RelayAccountSession, deviceId: 
   await request(session.server, '/v1/account/devices/' + deviceId, { method: 'DELETE', token: session.token })
 }
 
+export function accountDeviceRow(device: RelayAccountDevice): AccountDeviceRow {
+  const workbench = device.links.find(link => link.kind === 'team-host' && link.role === 'host')
+  const machine = device.links.find(link => link.kind === 'computer-host' && link.role === 'host')
+  const host = workbench ?? machine
+  return {
+    id: device.deviceId,
+    name: device.name || device.deviceId,
+    kind: workbench ? 'workbench' : machine ? 'machine' : 'controller',
+    online: host ? host.online === true : device.links.some(link => link.online === true),
+    hostDeviceId: host?.deviceId,
+  }
+}
+
 export function accountComputer(session: RelayAccountSession, device: RelayAccountDevice, kind: 'team-host' | 'computer-host'): SavedComputer | null {
   const link = device.links.find(item => item.kind === kind && item.role === 'host')
   if (!link || device.deviceId === session.deviceId) return null
@@ -220,6 +241,7 @@ export function accountError(failure: unknown, authenticated: boolean): string {
   if (status === 401) return authenticated ? 'Your relay account session ended. Sign in again.' : 'The relay could not verify this account name or password.'
   if (status === 404) return authenticated ? 'The relay account device is unavailable.' : 'This relay does not support accounts yet.'
   if (status === 409 && !authenticated) return 'This account name is already in use.'
-  if (failure instanceof TypeError || (failure as { name?: string } | null)?.name === 'AbortError') return 'Could not reach the relay account service.'
+  if (failure instanceof TypeError || (failure as { name?: string } | null)?.name === 'AbortError' ||
+      (failure instanceof Error && failure.message.startsWith('fetch failed:'))) return 'Could not reach the relay account service.'
   return failure instanceof Error ? failure.message : 'Could not reach the relay account service.'
 }

@@ -3,13 +3,13 @@
 // settings forms. Every write goes through the same endpoints the desktop calls.
 import { Children, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
-import { Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { confirmDanger, Sheet, SheetHeader, useInSheet } from '../nav/sheet.tsx'
 import { openChat } from '../nav/open-chat.ts'
 import * as Crypto from 'expo-crypto'
 import { listComputers, removeComputer, type StoredComputer } from '../store.ts'
-import { ComputersCtx } from '../nav/computers.ts'
+import { ComputersCtx, type AccountDeviceDirectory } from '../nav/computers.ts'
 import * as ImagePicker from 'expo-image-picker'
 import { DEMO, useTeam } from '../team/context.tsx'
 import { legacyAutomationView, type AutomationView } from '../team/automation.ts'
@@ -1330,6 +1330,43 @@ const fingerprint = async (key: string): Promise<string> => {
   return hex.slice(0, 16).toUpperCase().match(/.{4}/g)?.join(' ') ?? hex.slice(0, 16).toUpperCase()
 }
 
+const accountDeviceKind = { workbench: 'Workbench', machine: 'Terminal & desktop', controller: 'Controller' } as const
+
+export function AccountDevices({ deviceId, devices, busy, error, onOpen, onRefresh, onRevoke, activeHostDeviceId }: AccountDeviceDirectory & {
+  onRevoke?: (id: string, name: string) => void
+  activeHostDeviceId?: string
+}) {
+  const { p } = useTheme()
+  return (
+    <Section label={t('Account devices')}>
+      {devices === null && !error && <Row label={t('Loading devices…')} end={<ActivityIndicator color={p.accent} />} />}
+      {devices !== null && !error && !devices.some(device => device.kind !== 'controller') &&
+        <Row label={t('No workbenches or remote devices yet')} hint={t('Sign in to the same relay account on your workbench.')} />}
+      {devices?.map(device => {
+        const own = device.id === deviceId
+        const current = activeHostDeviceId !== undefined && device.kind === 'workbench' && device.hostDeviceId === activeHostDeviceId
+        const status = t(own ? 'This device' : device.online ? 'Online' : 'Offline')
+        return <Row key={device.id} label={device.name} hint={t(accountDeviceKind[device.kind]) + ' · ' + status}
+          value={current ? t('Current workbench') : undefined}
+          end={<View style={{ flexDirection: 'row', gap: 12 }}>
+            {!own && !current && device.kind !== 'controller' && <Pressable accessibilityRole="button" accessibilityLabel={t('Open {name}', { name: device.name })}
+              disabled={busy} onPress={() => onOpen(device)} style={styles.deviceAction}>
+              <Text style={[typeScale.small, { color: p.accent }]}>{t('Open')}</Text>
+            </Pressable>}
+            {!own && onRevoke && <Pressable accessibilityRole="button" accessibilityLabel={t('Revoke access for {name}', { name: device.name })}
+              disabled={busy} onPress={() => onRevoke(device.id, device.name)} style={styles.deviceAction}>
+              <Text style={[typeScale.small, { color: p.danger }]}>{t('Revoke')}</Text>
+            </Pressable>}
+          </View>} />
+      })}
+      {error && <View style={styles.row}>
+        <Text accessibilityRole="alert" style={[typeScale.settingsRow, { flex: 1, color: p.danger }]}>{t(error)}</Text>
+      </View>}
+      {onRefresh && <Row label={t('Refresh devices')} onPress={onRefresh} disabled={busy} />}
+    </Section>
+  )
+}
+
 export function Computers({ navigation }: any) {
   const { p } = useTheme()
   const { online, computer, team } = useTeam()
@@ -1342,6 +1379,7 @@ export function Computers({ navigation }: any) {
     })
   }, [])
   const actions = useContext(ComputersCtx)
+  const directory = actions.accountDirectory
   const forget = (id: string, name: string) => confirmDanger(t('Forget {name}?', { name }), t('Forget'), () => { void removeComputer(id).then(next => { setList(next); if (computer?.hostDeviceId === id) actions.reload() }) })
   return (
     <Screen title="">
@@ -1351,6 +1389,8 @@ export function Computers({ navigation }: any) {
           <Row label={t('Relay account')} value={actions.accountName} onPress={actions.account} />
           <Row label={t('Remote Access')} onPress={() => actions.machines(team?.prefs)} />
         </Section>}
+        {!DEMO && directory && <AccountDevices {...directory}
+          activeHostDeviceId={computer?.relayAccount?.sessionId === directory.deviceId ? computer.hostDeviceId : undefined} />}
         <Section label={t('Godbot teams')}>
           {list.map(item => {
             const active = item.hostDeviceId === computer?.hostDeviceId
@@ -1422,6 +1462,7 @@ export function Secrets({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
+  deviceAction: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   detailTop: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 4 },
   detailIdentity: { alignItems: 'center', paddingTop: 4, paddingBottom: 4 },
   identityName: { width: '100%', textAlign: 'center', marginTop: 4, fontSize: 19, fontWeight: '600', paddingVertical: 6 },
