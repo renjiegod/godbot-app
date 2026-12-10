@@ -35,7 +35,7 @@ export function groupModels(models: Model[]): [string, Model[]][] {
 }
 
 // What a Bot runs on, for display: the chosen model, else the one it last ran on.
-export function modelOf(bot: Bot, models: Model[]): { ref: string; name: string; provider: string; served: boolean } | undefined {
+export function modelOf(bot: Pick<Bot, 'model' | 'appliedModel'>, models: Model[]): { ref: string; name: string; provider: string; served: boolean } | undefined {
   const ref = bot.model ?? bot.appliedModel
   if (!ref) return undefined
   const served = models.find(model => model.ref === ref)
@@ -118,10 +118,7 @@ export function EffortBar({ reasoning, current, onPick, disabled = false }: {
     if ((effort ?? null) !== (current ?? null)) onPick(effort)
   }
   return (
-    <View style={{ gap: 6, paddingHorizontal: 16, paddingVertical: 10 }} accessibilityRole="adjustable" accessibilityLabel={t('Thinking level')} accessibilityState={{ disabled }}
-      accessibilityValue={{ text: stops[activeIndex].label }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={event => commit(stops[Math.max(0, Math.min(stops.length - 1, activeIndex + (event.nativeEvent.actionName === 'increment' ? 1 : -1)))].effort)}>
+    <View style={{ gap: 6, paddingHorizontal: 16, paddingVertical: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 28 }}>
         <Text style={[typeScale.caption, { color: p.ink3, fontWeight: '500' }]}>{t('Thinking level')}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
@@ -135,7 +132,11 @@ export function EffortBar({ reasoning, current, onPick, disabled = false }: {
           ) : null}
         </View>
       </View>
-      <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height: 32, justifyContent: 'center' }}
+      <View accessible testID="model-effort-track" accessibilityRole="adjustable" accessibilityLabel={t('Thinking level')}
+        accessibilityState={{ disabled }} accessibilityValue={{ text: stops[activeIndex].label }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={event => commit(stops[Math.max(0, Math.min(stops.length - 1, activeIndex + (event.nativeEvent.actionName === 'increment' ? 1 : -1)))].effort)}
+        onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height: 32, justifyContent: 'center' }}
         onStartShouldSetResponder={() => !disabled} onMoveShouldSetResponder={() => !disabled} onResponderTerminationRequest={() => false}
         onResponderGrant={event => { dragging.current = true; setPicked(stopAt(event).effort) }}
         onResponderMove={event => setPicked(stopAt(event).effort)}
@@ -178,23 +179,70 @@ function ModelGroups({ models, current, fallback, onPick }: { models: Model[]; c
   )
 }
 
-// A model picker for a Bot that does not exist yet (Create new Bot): the same trigger
-// and sheet as a Bot's model menu, without the thinking level.
-export function ModelPicker({ current, onPick, agentRoute }: { current?: string; onPick: (ref: string) => void; agentRoute: string }) {
+// Reopen the selected agent's catalog before displaying the latest model choices.
+function useReadModels() {
+  const { call, refresh } = useTeam()
+  const [reading, setReading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const read = async (route: string) => {
+    setError(null)
+    setReading(true)
+    try {
+      await (isLocalModel(route) ? call('local-agent-models', { route }) : call('models'))
+      refresh?.()
+    } catch (failure) {
+      setError((failure as Error)?.message ?? String(failure))
+    } finally {
+      setReading(false)
+    }
+  }
+  return { read, reading, error }
+}
+
+type ModelDraft = {
+  effort?: string
+  modelOptions: Picks
+  onEffort: (effort: string | undefined) => void
+  onOption: (id: string, value: string | boolean | null) => void
+}
+
+export function useModelDraft() {
+  const [effort, onEffort] = useState<string>()
+  const [modelOptions, setModelOptions] = useState<Picks>()
+  const onOption: ModelDraft['onOption'] = (id, value) => {
+    setModelOptions(picks => {
+      const next = { ...picks }
+      if (value === null) delete next[id]
+      else next[id] = value
+      return next
+    })
+  }
+  const reset = () => { onEffort(undefined); setModelOptions(undefined) }
+  const draft: ModelDraft = { effort, modelOptions, onEffort, onOption }
+  return { draft, reset }
+}
+
+// Creates a new model choice for a Bot or drafts a switch to another engine.
+export function ModelPicker({ current, onPick, agentRoute, draft }: {
+  current?: string; onPick: (ref: string) => void; agentRoute: string; draft?: ModelDraft
+}) {
   const { p } = useTheme()
   const { team } = useTeam()
   const [open, setOpen] = useState(false)
+  const { read, reading, error } = useReadModels()
   const insets = useSafeAreaInsets()
   const catalog = (team?.models ?? []) as Model[]
   const models = modelsForAgent(catalog, agentRoute)
-  const model = models.find(item => item.ref === current)
+  const model = modelOf({ model: current }, models)
+  const { reasoning, options } = useModelTraits(draft ? current : undefined, catalog)
   return (
     <>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('Model')} onPress={() => setOpen(true)}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Model')} accessibilityState={{ expanded: open }}
+        onPress={() => { setOpen(true); void read(agentRoute) }}
         style={[styles.trigger, { backgroundColor: p.card, borderColor: p.line }]}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[typeScale.settingsRow, { color: p.ink, fontWeight: '500' }]} numberOfLines={1}>{model?.name ?? t('Choose a model')}</Text>
-          {model ? <Text style={[typeScale.caption, { color: p.ink3 }]} numberOfLines={1}>{model.providerName ?? model.ref.split('/')[0]}</Text> : null}
+          {model ? <Text style={[typeScale.caption, { color: p.ink3 }]} numberOfLines={1}>{model.provider}</Text> : null}
         </View>
         <Text style={{ color: p.ink3, fontSize: 12 }}>⌄</Text>
       </Pressable>
@@ -203,8 +251,28 @@ export function ModelPicker({ current, onPick, agentRoute }: { current?: string;
         <View style={[styles.sheet, { backgroundColor: p.card, paddingBottom: insets.bottom + 8 }]}>
           <View style={[styles.grab, { backgroundColor: p.line }]} />
           <ModelGroups models={models} current={current} fallback={team?.defaultModel} onPick={ref => { onPick(ref); setOpen(false) }} />
+          <CatalogFeedback reading={reading} empty={models.length === 0} error={error} />
         </View>
       </Modal>
+      {draft && model ? (
+        <>
+          <EffortBar key={model.ref} reasoning={reasoning}
+            current={reasoning?.efforts?.some(level => level.id === draft.effort) ? draft.effort : undefined}
+            onPick={draft.onEffort} />
+          <ModelOptionsSection options={options} picks={draft.modelOptions} disabled={false} onPick={draft.onOption} />
+        </>
+      ) : null}
+    </>
+  )
+}
+
+function CatalogFeedback({ reading, empty, error }: { reading: boolean; empty: boolean; error: string | null }) {
+  const { p } = useTheme()
+  return (
+    <>
+      {reading ? <Text style={[typeScale.caption, styles.feedback, { color: p.ink3 }]}>{t('Reading models…')}</Text> : null}
+      {!reading && empty && !error ? <Text style={[typeScale.caption, styles.feedback, { color: p.ink3 }]}>{t('No models are set up for this agent yet.')}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={[typeScale.caption, styles.feedback, { color: p.danger }]}>{error}</Text> : null}
     </>
   )
 }
@@ -246,7 +314,8 @@ function ModelOptionsSection({ options, picks, disabled, onPick }: { options: Mo
               <Text style={[typeScale.caption, { color: p.ink3, fontWeight: '500' }]}>{label}</Text>
               {reset}
             </View>
-            <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, { backgroundColor: p.hover, borderColor: p.line }]}>
+            <View accessibilityRole="radiogroup" accessibilityLabel={label}
+              style={[styles.segments, { backgroundColor: p.hover, borderColor: p.line }, values.length > 4 ? styles.optionList : null]}>
               {values.map(entry => {
                 const checked = entry.id === value
                 const bolts = option.id === 'speed' ? boltsOf(option, entry.id) : 0
@@ -271,9 +340,9 @@ function ModelOptionsSection({ options, picks, disabled, onPick }: { options: Mo
 // The trigger shows the model name over its provider and thinking level, as on the desktop.
 export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onManage: () => void; readOnly?: boolean }) {
   const { p } = useTheme()
-  const { team, call, refresh } = useTeam()
+  const { team, call } = useTeam()
   const [open, setOpen] = useState(false)
-  const [reading, setReading] = useState(false)
+  const { read, reading, error: readError } = useReadModels()
   const [writing, setWriting] = useState(false)
   const saving = useRef(false)
   const [error, setError] = useState<string | null>(null)
@@ -282,7 +351,6 @@ export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onMan
   const model = modelOf(bot, catalog)
   const route = agentForModel(model?.ref)
   const models = modelsForBot(catalog, model?.ref)
-  const local = isLocalModel(model?.ref)
   const { reasoning, options } = useModelTraits(model?.ref, catalog)
   const level = effortLabel(reasoning, bot.effort)
   // A faster speed shows in the trigger, as a bolt does in the desktop's header.
@@ -304,23 +372,15 @@ export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onMan
       saving.current = false
     }
   }
-  const show = async () => {
+  const show = () => {
     if (readOnly) return
     setOpen(true)
-    setReading(true)
-    try {
-      await (local ? call('local-agent-models', { route: modelRoute(model?.ref) }) : call('models'))
-      refresh?.()
-    } catch (failure) {
-      setError((failure as Error)?.message ?? String(failure))
-    } finally {
-      setReading(false)
-    }
+    void read(modelRoute(model?.ref))
   }
   return (
     <>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Model')} accessibilityState={{ disabled: readOnly, expanded: open }}
-        disabled={readOnly} onPress={() => void show()}
+        disabled={readOnly} onPress={show}
         style={[styles.trigger, { backgroundColor: p.card, borderColor: p.line }]}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -342,9 +402,7 @@ export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onMan
           <View pointerEvents={writing || readOnly ? 'none' : 'auto'} accessibilityElementsHidden={readOnly} importantForAccessibility={readOnly ? 'no-hide-descendants' : 'auto'}>
             <ModelGroups models={models} current={model?.ref} fallback={team?.defaultModel} onPick={ref => { if (ref !== bot.model) void save({ model: ref }) }} />
           </View>
-          {reading ? <Text style={[typeScale.caption, styles.feedback, { color: p.ink3 }]}>{t('Reading models…')}</Text> : null}
-          {!reading && models.length === 0 ? <Text style={[typeScale.caption, styles.feedback, { color: p.ink3 }]}>{t('No models are set up for this agent yet.')}</Text> : null}
-          {error ? <Text accessibilityRole="alert" style={[typeScale.caption, styles.feedback, { color: p.danger }]}>{error}</Text> : null}
+          <CatalogFeedback reading={reading} empty={models.length === 0} error={error ?? readError} />
           {model && (reasoning?.efforts?.length ?? 0) > 0 && !readOnly ? (
             <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line, marginTop: 6 }}>
               <EffortBar key={model.ref} reasoning={reasoning} current={reasoning?.efforts?.some(e => e.id === bot.effort) ? bot.effort : undefined}
@@ -375,5 +433,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 16 },
   feedback: { paddingHorizontal: 16, paddingVertical: 8 },
   segments: { flexDirection: 'row', gap: 2, padding: 2, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
+  optionList: { flexDirection: 'column' },
   segment: { flex: 1, minWidth: 0, minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent', paddingHorizontal: 6 },
 })

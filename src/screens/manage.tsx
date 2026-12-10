@@ -15,7 +15,7 @@ import { DEMO, useTeam } from '../team/context.tsx'
 import { legacyAutomationView, type AutomationView } from '../team/automation.ts'
 import { agentChoices, type DiscoveredAgent } from '../team/local-agents.ts'
 import { memorySummaryText } from '../team/memory.ts'
-import { agentForModel, botPrivacyBlock, GODBOT_BUILTIN, isLocalModel, isRemoteAgent, modelRoute, modelsForAgent, sessionFigures, sessionUsage, watchTurns, type SessionStats, type TurnWatch } from '../team/bot-details.ts'
+import { agentForModel, botPrivacyBlock, GODBOT_BUILTIN, isLocalModel, modelRoute, modelsForAgent, sessionFigures, sessionUsage, watchTurns, type SessionStats, type TurnWatch } from '../team/bot-details.ts'
 import { conversationOfPart, currentPart } from '../team/bot-sessions.ts'
 import { SessionIdLine } from '../ui/copy-id.tsx'
 import { connectorRows } from '../team/connectors.ts'
@@ -29,7 +29,7 @@ import { Avatar, COLOR_PAINT, RoomAvatar } from '../ui/marks.tsx'
 import { inkColor, radius, shadow, type as typeScale, useTheme, type Palette } from '../ui/tokens.ts'
 import type { Bot, CapabilityStatus, Room, TeamState } from '../connection.ts'
 import { capabilityStatusText } from '../team/capabilities.ts'
-import { modelOf, ModelMenu, ModelPicker } from './model-menu.tsx'
+import { modelOf, ModelMenu, ModelPicker, useModelDraft } from './model-menu.tsx'
 import { cliStatus, useDiscoveredAgents } from './local-agents.tsx'
 import { MemberWorkSheet } from './chat/member-work.tsx'
 import { workAt, type MemberWorkOpen, type RoomWork } from '../team/member-work.ts'
@@ -695,11 +695,19 @@ function MainBotSettings({ bot, team, writable, run }: { bot: Bot; team: TeamSta
   )
 }
 
+function defaultModelForAgent(models: NonNullable<TeamState['models']>, route: string, fallback?: string | null) {
+  const available = modelsForAgent(models, route)
+  const preferred = available.find(item => item.ref === fallback || item.ref === `${route}/default`)
+  return (preferred ?? available[0])?.ref ?? (isLocalModel(route) ? `${route}/default` : undefined)
+}
+
 function BotRunMode({ bot, team, writable, save, configureGodbot }: {
   bot: Bot; team: TeamState | null; writable: boolean; save: (patch: Record<string, unknown>) => Promise<boolean>; configureGodbot: () => void
 }) {
   const [changing, setChanging] = useState(false)
-  const [choosingModel, setChoosingModel] = useState(false)
+  const [targetAgent, setTargetAgent] = useState<DiscoveredAgent>()
+  const [targetModel, setTargetModel] = useState<string>()
+  const { draft, reset } = useModelDraft()
   const { agents, loading, error } = useDiscoveredAgents(changing)
   const engine = agentForModel(bot.model ?? bot.appliedModel)
   const fixed = bot.accountProfileId !== undefined
@@ -708,28 +716,30 @@ function BotRunMode({ bot, team, writable, save, configureGodbot }: {
   const label = engine === GODBOT_BUILTIN ? 'Godbot' : current?.provider ?? bot.engine ?? engine
   const choices = agentChoices(agents, catalog).filter(agent => agent.route !== engine &&
     !agent.sandbox && !agent.accountProfileId && !agent.route.startsWith('local-sandbox-'))
-  const close = () => { setChanging(false); setChoosingModel(false) }
-  const pick = (ref: string, agent?: DiscoveredAgent) => {
+  const close = () => { setChanging(false); setTargetAgent(undefined); setTargetModel(undefined); reset() }
+  const pick = () => {
+    if (!targetAgent || !targetModel) return
     const groups = (team?.rooms ?? []).filter(room => room.members?.includes(bot.id)).length
     const note = groups === 0
       ? t('Its own chat starts a new part with a handoff before the next turn.')
       : t('Its own chat and {count} group chats each start a new part with a handoff before the next turn.', { count: groups })
-    const signedOut = agent?.signedIn === false ? t('{agent} is not signed in. Sign in first, or its turns fail.', { agent: agent.name }) : ''
-    const privacy = bot.private === true && agent && isLocalModel(agent.route) ? t('The privacy rules of a private Bot do not cover the tools of a local agent.') : ''
+    const signedOut = targetAgent.signedIn === false ? t('{agent} is not signed in. Sign in first, or its turns fail.', { agent: targetAgent.name }) : ''
+    const privacy = bot.private === true && isLocalModel(targetAgent.route) ? t('The privacy rules of a private Bot do not cover the tools of a local agent.') : ''
     Alert.alert(t('Change what {name} runs on?', { name: bot.name }), [note, signedOut, privacy].filter(Boolean).join('\n\n'), [
       { text: t('Cancel'), style: 'cancel' },
       { text: t('Change and start a new part'), onPress: () => {
-        void save({ model: ref, changeEngine: true }).then(ok => { if (ok) close() })
+        void save({
+          model: targetModel, changeEngine: true,
+          effort: draft.effort ?? null, modelOptions: draft.modelOptions ?? null,
+        }).then(ok => { if (ok) close() })
       } },
     ])
   }
   const chooseAgent = (agent: DiscoveredAgent) => {
-    if (agent.route === GODBOT_BUILTIN) {
-      setChoosingModel(value => !value)
-      return
-    }
-    const ref = isRemoteAgent(agent.route) ? modelsForAgent(catalog, agent.route)[0]?.ref : `${agent.route}/default`
-    if (ref !== undefined) pick(ref, agent)
+    if (agent.route === targetAgent?.route) return
+    setTargetAgent(agent)
+    setTargetModel(defaultModelForAgent(catalog, agent.route, team?.defaultModel))
+    reset()
   }
   return (
     <Section inset={0} label={t('Runs on')}>
@@ -743,11 +753,14 @@ function BotRunMode({ bot, team, writable, save, configureGodbot }: {
         <>
           {choices.map(agent => <Row key={agent.route} label={agent.name}
             hint={agent.route === GODBOT_BUILTIN ? t('Built-in agent · model providers') : cliStatus(agent)}
+            value={agent.route === targetAgent?.route ? t('Selected') : undefined}
             onPress={() => chooseAgent(agent)} />)}
-          {choosingModel ? (
+          {targetAgent ? (
             <View style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
-              <ModelPicker agentRoute={GODBOT_BUILTIN} onPick={ref => pick(ref)} />
-              <Row label={t('Configure model providers')} onPress={configureGodbot} />
+              <ModelPicker key={targetAgent.route} agentRoute={targetAgent.route} current={targetModel} draft={draft}
+                onPick={ref => { if (ref !== targetModel) reset(); setTargetModel(ref) }} />
+              {targetAgent.route === GODBOT_BUILTIN ? <Row label={t('Configure model providers')} onPress={configureGodbot} /> : null}
+              {targetModel ? <Row label={t('Change and start a new part')} onPress={pick} /> : null}
             </View>
           ) : null}
           {loading ? <Row label={t('Looking for agent CLIs…')} /> : null}
@@ -790,14 +803,16 @@ export function NewBot({ navigation }: any) {
   const models = team?.models ?? []
   const { agents } = useDiscoveredAgents()
   const [model, setModel] = useState<string | undefined>(() => (models.find(m => m.ref === team?.defaultModel) ?? models[0])?.ref)
+  const { draft, reset } = useModelDraft()
   const selectedAgent = agentForModel(model)
   const agentOptions = agentChoices(agents, models)
-  const selectedModels = modelsForAgent(models, selectedAgent)
+  const pickModel = (ref?: string) => {
+    if (ref !== model) reset()
+    setModel(ref)
+  }
   const chooseAgent = (route: string) => {
     if (route === selectedAgent) return
-    const available = modelsForAgent(models, route)
-    const preferred = available.find(item => item.ref === team?.defaultModel || item.ref === `${route}/default`)
-    setModel((preferred ?? available[0])?.ref ?? (route === GODBOT_BUILTIN ? undefined : `${route}/default`))
+    pickModel(defaultModelForAgent(models, route, team?.defaultModel))
   }
   const [busy, setBusy] = useState(false)
   const open = useOpenWhenListed(navigation)
@@ -806,7 +821,11 @@ export function NewBot({ navigation }: any) {
   const create = async () => {
     if (busy || clash) return
     setBusy(true)
-    await run('create-bot', { name: finalName, color, avatar: { shape }, ...(model !== undefined ? { model } : {}) },
+    await run('create-bot', {
+      name: finalName, color, avatar: { shape }, ...(model !== undefined ? { model } : {}),
+      ...(draft.effort ? { effort: draft.effort } : {}),
+      ...(Object.keys(draft.modelOptions ?? {}).length ? { modelOptions: draft.modelOptions } : {}),
+    },
       value => open({ kind: 'bot', id: (value as Bot).id }))
     setBusy(false)
   }
@@ -814,7 +833,7 @@ export function NewBot({ navigation }: any) {
     <Sheet>
       <SheetHeader title={t('Create new Bot')} left={{ label: t('Cancel'), onPress: () => navigation.goBack() }}
         right={{ label: t('Create'), onPress: () => void create(), disabled: busy || clash, strong: true }} />
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive">
+      <ScrollView contentContainerStyle={{ paddingBottom: 64 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive">
         {error ? <Text style={[typeScale.small, { color: p.danger, marginHorizontal: 18, marginTop: 10 }]}>{error}</Text> : null}
         {/* The Bot as it will look, over its name, as the picks change. */}
         <View style={{ alignItems: 'center', marginTop: 8 }}>
@@ -840,15 +859,13 @@ export function NewBot({ navigation }: any) {
             hint={agent.route === GODBOT_BUILTIN ? t('Built-in agent · model providers') : cliStatus(agent)}
             value={agent.route === selectedAgent ? t('Selected') : undefined} onPress={() => chooseAgent(agent.route)} />)}
         </Section>
-        {selectedAgent === GODBOT_BUILTIN || selectedModels.length > 0 ? (
-          <View style={{ marginHorizontal: 14, marginTop: 18 }}>
-            <Text style={[typeScale.caption, { color: p.ink3, marginBottom: 6, marginLeft: 4 }]}>{t('Model')}</Text>
-            <ModelPicker agentRoute={selectedAgent} current={model} onPick={setModel} />
-            {selectedAgent === GODBOT_BUILTIN ? (
-              <Row label={t('Configure model providers')} onPress={() => navigation.navigate('Settings', { screen: 'GodbotAgent', initial: false })} />
-            ) : null}
-          </View>
-        ) : null}
+        <View style={{ marginHorizontal: 14, marginTop: 18 }}>
+          <Text style={[typeScale.caption, { color: p.ink3, marginBottom: 6, marginLeft: 4 }]}>{t('Model')}</Text>
+          <ModelPicker key={selectedAgent} agentRoute={selectedAgent} current={model} onPick={pickModel} draft={draft} />
+          {selectedAgent === GODBOT_BUILTIN ? (
+            <Row label={t('Configure model providers')} onPress={() => navigation.navigate('Settings', { screen: 'GodbotAgent', initial: false })} />
+          ) : null}
+        </View>
       </ScrollView>
     </Sheet>
   )
