@@ -310,20 +310,26 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   // background, the Bot's work may be that one's (bot-sessions.ts partWork).
   const doing = bot !== undefined ? partWork(bot, sessionId, team) : undefined
   const delegated = bot !== undefined ? team?.work?.delegated?.[sessionId] : undefined
-  const activeTool = doing && !doing.tool ? page?.items.findLast(item => item.kind === 'tool' && item.status === 'running') : undefined
+  const activeTools = team?.work?.activeTools
+  const inlineTool = activeTools === undefined && doing && !doing.tool
+    ? page?.items.findLast(item => item.kind === 'tool' && item.status === 'running') : undefined
   const secrets = (team?.secretRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending')
   const connectorRequests = (team?.connectorRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending')
   const handoff = (team as { browserHolds?: Record<string, { callId?: string; reason?: string; note?: string }> } | null)?.browserHolds?.[bot?.id ?? '']
   const browserHold = handoff !== undefined && handoff.callId !== undefined ? { callId: handoff.callId, reason: handoff.reason, note: handoff.note } : undefined
   const btw = ((team as { btwCards?: Record<string, { id: string; partId?: string; question?: string; answer?: string; failure?: string }[]> } | null)?.btwCards?.[bot?.id ?? ''] ?? []).filter(card => card.partId === undefined || card.partId === sessionId)
   const roomWork = room !== undefined ? (team?.work?.rooms?.[room.id] ?? []) : []
-  const running = doing !== undefined || roomWork.length > 0
+  const roomMember = roomWork.find(member => member.sessionId !== undefined && activeTools?.[member.sessionId]) ?? roomWork[0]
+  const doingPart = room !== undefined ? roomMember?.sessionId : sessionId
+  const activeTool = doingPart !== undefined ? activeTools?.[doingPart] : undefined
+  const running = doing !== undefined || roomWork.length > 0 || activeTool !== undefined
   const replies = room !== undefined
     ? roomWork.map(member => ({ sessionId: member.sessionId, name: team?.bots?.find(bot => bot.id === member.botId)?.name }))
     : [{ sessionId, name: undefined }]
   const waitingForReply = replies.flatMap(({ sessionId, name }) => {
     const status = sessionId ? team?.work?.replyWaits?.[sessionId] : undefined
     if (status !== 'waiting' && status !== 'retrying') return []
+    if (status === 'waiting' && sessionId === doingPart && activeTool && !delegated) return []
     return [{ sessionId, name, status }]
   })
   // No turn runs, but work the part started goes on by itself (a CLI's background task,
@@ -334,9 +340,11 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   // it and opens the list (chat/background-tasks.tsx). A host that does not list it
   // leaves the line as it was.
   const tasks = bot !== undefined ? partTasks(team?.work, sessionId) : []
-  const doingBot = bot ?? (roomWork[0] !== undefined ? team?.bots?.find(b => b.id === roomWork[0].botId) : undefined)
-  const doingText = doing !== undefined ? workPhrase(activeTool ? { ...doing, tool: activeTool.name, target: activeTool.text } : doing)
-    : roomWork[0] !== undefined ? `${doingBot?.name ?? ''} · ${workPhrase(roomWork[0])}` : ''
+  const doingBot = bot ?? (roomMember !== undefined ? team?.bots?.find(b => b.id === roomMember.botId) : undefined)
+  const doingText = activeTool?.summary ?? activeTool?.name
+    ?? (doing !== undefined ? workPhrase(inlineTool ? { ...doing, tool: inlineTool.name, target: inlineTool.text } : doing)
+      : roomMember !== undefined ? `${doingBot?.name ?? ''} · ${workPhrase(roomMember)}` : '')
+  const doingNote = activeTool?.summary ? activeTool.name : undefined
   const layout = chatLayout(team?.prefs?.layout, bot !== undefined)
   const conversation = layout === 'conversation'
   const width = Math.min(100, Math.max(50, team?.prefs?.width ?? 80))
@@ -668,11 +676,11 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       {delegated ? <DelegatedProgressRow work={delegated} p={p}
         onOpenTools={canReadDelegated && delegated.canInspect && sessionId
           ? () => openDelegatedTools({ botId: bot.id, sessionId, turn: delegated.turn }) : undefined} />
-        : running && doingBot ? (memberWork && roomWork[0] !== undefined && workAt(roomWork[0]) !== undefined
-          ? <ActionRow bot={doingBot} doing={doingText} p={p} dark={dark} conversation={conversation}
-            onPress={() => openWork(roomWork[0].botId, workAt(roomWork[0]) ?? {})} />
+        : running && doingBot ? (memberWork && roomMember !== undefined && workAt(roomMember) !== undefined
+          ? <ActionRow bot={doingBot} doing={doingText} note={doingNote} p={p} dark={dark} conversation={conversation}
+            onPress={() => openWork(roomMember.botId, workAt(roomMember) ?? {})} />
           : <ActionRow bot={doingBot} doing={doingText} p={p} dark={dark} conversation={conversation}
-            note={tasks.length > 0 ? t('{count} background tasks', { count: tasks.length }) : undefined}
+            note={doingNote ?? (tasks.length > 0 ? t('{count} background tasks', { count: tasks.length }) : undefined)}
             onPress={tasks.length > 0 ? openBackgroundTasks : undefined} actionLabel={t('View background tasks')} testID="background-tasks-capsule" />)
         : background && bot !== undefined ? <ActionRow bot={bot} doing={t('Working in the background')} p={p} dark={dark} conversation={conversation}
           note={tasks.length > 0 ? backgroundSummary(tasks, t) : t('Replies when done')}
