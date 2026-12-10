@@ -1,4 +1,4 @@
-// Edit and remove queued messages on both clients while a fixture turn is held open.
+// Steer and queue from both clients while a fixture turn is held open, then edit and remove queued messages.
 // Requires GODBOT_SRC (Go host checkout), GODBOT_RELAY_BIN and a disposable ANDROID_SERIAL.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -89,12 +89,31 @@ try {
     return 'Queue fixture acknowledged'
   }
   const composer = host.page.locator('[data-composer-card] [role=textbox]')
-  async function sendFromWeb(text) {
+  const queueLabel = /^(Queue message|排队发送)$/u
+  async function sendFromWeb(text, queue = false) {
     await composer.fill(text)
-    await composer.press('Enter')
+    if (queue) await host.page.locator('[data-composer-card]').getByRole('button', { name: queueLabel }).click()
+    else await composer.press('Enter')
+  }
+  async function sendFromPhone(text, queue = false) {
+    await tapOnPhone('focus the Android chat composer', phoneComposer)
+    typeText(text)
+    await hideKeyboard()
+    const button = queue ? 'chat-compose-queue' : 'chat-compose-send'
+    const label = queue ? queueLabel : /^(Send to current turn|发给当前回合)$/u
+    const action = await waitOnPhone(`the Android composer shows ${label}`, nodes => {
+      const action = phoneId(button)(nodes)
+      const input = phoneComposer(nodes)
+      return input?.text === text && action && label.test(action.desc) && action
+    })
+    if (!queue) await shot('android-send-mode-choices')
+    tap(action)
   }
   await sendFromWeb(marker)
   await until(() => modelInputs().some(input => input.includes(marker)), 'the model holds an active turn')
+  const state = () => host.rpc('session/state', { request: { sessionId: bot.sessionId ?? bot.id } })
+  const { turn: heldTurn } = await state()
+  assert.ok(Number.isSafeInteger(heldTurn), 'the fixture turn is running')
 
   const dock = host.page.locator('[data-queue-dock]')
   const webRow = text => dock.locator('.bt-queue-row').filter({ has: host.page.getByText(text, { exact: true }) })
@@ -110,10 +129,23 @@ try {
     await waitOnPhone(`Android drops ${text} from the queue`, nodes => phoneComposer(nodes) && !phoneText(text)(nodes) && !phoneId('chat-queue-remove')(nodes))
   }
 
+  const fromPhoneSteer = 'Android steer during the held turn'
+  const fromWebSteer = 'Web steer during the held turn'
+  await sendFromPhone(fromPhoneSteer)
+  await sendFromWeb(fromWebSteer)
+  const waiting = await until(async () => {
+    const current = await state()
+    const messages = current.queue.nextStep.map(message => message.content[0]?.text)
+    return messages.includes(fromPhoneSteer) && messages.includes(fromWebSteer) && current
+  }, 'both steer messages wait for a step in the held turn')
+  assert.equal(waiting.turn, heldTurn)
+  assert.ok(!waiting.queue.nextTurn.some(message => [fromPhoneSteer, fromWebSteer].includes(message.content[0]?.text)))
+  note('both-clients-steer-into-held-turn', { heldTurn })
+
   const first = 'First queued draft ' + 'fixture '.repeat(48) + 'full text tail'
   const firstPreview = /^First queued draft/u
   const fromPhone = 'Edited on Android'
-  await sendFromWeb(first)
+  await sendFromWeb(first, true)
   await showQueued(first, firstPreview)
   await enterPhoneQueueEdit('Discard this edit', first)
   await shot('android-queue-editor')
@@ -130,7 +162,7 @@ try {
 
   const second = 'Second queued draft'
   const fromWeb = 'Edited on Web'
-  await sendFromWeb(second)
+  await sendFromPhone(second, true)
   await showQueued(second)
   await webRow(second).getByRole('button', { name: editLabel }).click()
   await dock.locator('.bt-queue-edit').fill(fromWeb)
@@ -142,10 +174,20 @@ try {
   await showRemoved(fromWeb)
   note('android-remove-web-read', { text: fromWeb })
 
+  const queuedNext = 'Android queue for the next turn'
+  await sendFromPhone(queuedNext, true)
+  await showQueued(queuedNext)
+  assert.ok(!modelInputs().some(input => input.includes(queuedNext)), 'the explicitly queued message has not reached the active turn')
   hold.resolve()
-  await until(async () => (await chat()).items.some(item => item.kind === 'bot' && item.text === 'Queue fixture acknowledged'), 'the held turn completes')
-  await sendFromWeb('Queue fixture next turn')
-  await until(() => modelInputs().some(input => input.includes('Queue fixture next turn')), 'the model receives a subsequent turn')
+  const delivered = await until(async () => {
+    const { items } = await chat()
+    return [fromPhoneSteer, fromWebSteer, queuedNext].every(text => items.some(item => item.kind === 'user' && item.text === text)) && items
+  }, 'the host journal shows the steers and the subsequent turn')
+  for (const text of [fromPhoneSteer, fromWebSteer]) assert.equal(delivered.find(item => item.text === text)?.turn, heldTurn)
+  assert.equal(delivered.find(item => item.text === queuedNext)?.turn, heldTurn + 1)
+  await until(() => [fromPhoneSteer, fromWebSteer, queuedNext].every(text => modelInputs().some(input => input.includes(text))),
+    'the model receives both steers and the explicitly queued message')
+  note('send-modes-delivered-in-their-turns', { steeredTurn: heldTurn, queuedTurn: heldTurn + 1 })
   assert.ok(!modelInputs().some(input => ['First queued draft', second, fromPhone, fromWeb].some(text => input.includes(text))), 'neither removed message was delivered')
   note('removed-drafts-not-delivered')
 } catch (error) {

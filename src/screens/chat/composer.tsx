@@ -8,9 +8,10 @@ import type { Bot, TeamState } from '../../connection.ts'
 import { editMentionDraft, mentionBots, mentionWireText, missingBotDirectory, readBotDirectory, type BotDirectory, type MentionDraft, type SelectedMention } from '../../team/mention-directory.ts'
 import { BotMentionOptions, HighlightedBotInput, useBotMentions } from '../../ui/bot-mentions.tsx'
 import { t } from '../../ui/i18n.ts'
-import { ArrowUpIcon, CloseIcon, PlusIcon, StopIcon } from '../../ui/icons.tsx'
+import { ArrowUpIcon, ClockIcon, CloseIcon, PlusIcon, StopIcon } from '../../ui/icons.tsx'
 import { radius, shadow, type as typeScale, type Palette } from '../../ui/tokens.ts'
 import { CONVERSATION_INSET, CONVERSATION_WIDTH } from './layout.ts'
+import { composerSendMode, type ChatSendMode, type ChatSendTarget } from './send-mode.ts'
 
 // A photo ready to send: shown from `uri`, sent as base64 JPEG.
 export interface Photo { uri: string; mediaType: string; data: string }
@@ -26,10 +27,11 @@ async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<Photo> {
   return { uri: out.uri, mediaType: 'image/jpeg', data: out.base64 ?? '' }
 }
 
-export function Composer({ name, conversation, running, canStop, canAttach, bots, everyone, localName, sections, loadDirectory, onSend, onStop, p }: {
+export function Composer({ name, conversation, running, canStop, canAttach, bots, everyone, localName, sections, loadDirectory, sendTarget, onSend, onStop, p }: {
   name: string; conversation: boolean; running: boolean; canStop: boolean; canAttach: boolean
   bots: Bot[]; everyone: boolean; localName: string; sections: TeamState['sections']; loadDirectory?: () => Promise<unknown>
-  onSend: (text: string, photos: Photo[]) => Promise<void>; onStop: () => void; p: Palette
+  sendTarget?: ChatSendTarget
+  onSend: (text: string, photos: Photo[], delivery?: ChatSendMode) => Promise<void>; onStop: () => void; p: Palette
 }) {
   const [draft, setDraft] = useState<MentionDraft>({ text: '', selections: [] })
   const text = draft.text
@@ -68,14 +70,16 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
   const insets = useSafeAreaInsets()
   const bottom = Math.max(insets.bottom, 10)
   const ready = (text.trim() !== '' || photos.length > 0) && !preparing
+  const delivery = composerSendMode(sendTarget, text, photos.length > 0)
+  const showSendMode = ready && delivery !== undefined
   // The message shows in the chat at once; the composer is free for the next one.
-  const send = () => {
+  const send = (mode: ChatSendMode | undefined) => {
     if (!ready) return
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
     const sending = photos
     mentions.close()
     setDraft({ text: '', selections: [] }); setPhotos([])
-    void onSend(mentionWireText(draft).trim(), sending)
+    void onSend(mentionWireText(draft).trim(), sending, mode)
   }
   const pick = async () => {
     setPickError(null)
@@ -103,14 +107,23 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
       <PlusIcon size={20} color={p.ink2} />
     </Pressable>
   ) : null
+  const queue = showSendMode && delivery.mode === 'steer' ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={t('Queue message')} testID="chat-compose-queue"
+      onPress={() => send({ mode: 'queue' })} style={[styles.sendChoice, { backgroundColor: p.hover }]}>
+      <ClockIcon size={16} color={p.ink2} /><Text style={[typeScale.caption, { color: p.ink2 }]}>{t('Queue')}</Text>
+    </Pressable>
+  ) : null
   const primary = running && canStop && !ready
     ? <Pressable accessibilityRole="button" accessibilityLabel={t('Stop')} onPress={onStop} hitSlop={6}
         style={[styles.send, { backgroundColor: p.accent }]}>
         <StopIcon size={14} />
       </Pressable>
-    : <Pressable accessibilityRole="button" accessibilityLabel={t('Send')} disabled={!ready} onPress={send} hitSlop={6}
-        style={[styles.send, { backgroundColor: p.accent, opacity: ready ? 1 : 0.35 }]}>
-        <ArrowUpIcon size={18} />
+    : <Pressable accessibilityRole="button" testID="chat-compose-send"
+        accessibilityLabel={t(showSendMode ? delivery.mode === 'steer' ? 'Send to current turn' : 'Queue message' : 'Send')}
+        disabled={!ready} onPress={() => send(delivery)} hitSlop={showSendMode ? 0 : 6}
+        style={[showSendMode ? styles.sendChoice : styles.send, { backgroundColor: p.accent, opacity: ready ? 1 : 0.35 }]}>
+        {showSendMode && delivery.mode === 'queue' ? <ClockIcon size={16} color={p.accentInk} /> : <ArrowUpIcon size={18} />}
+        {showSendMode && <Text style={[typeScale.caption, { color: p.accentInk }]}>{t(delivery.mode === 'steer' ? 'Steer' : 'Queue')}</Text>}
       </Pressable>
   return (
     <View style={[conversation && styles.conversationSeat, { marginBottom: bottom }]}>
@@ -138,9 +151,9 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
         {conversation ? (
           <>
             {input}
-            <View style={styles.actions}>{attach}{primary}</View>
+            <View style={styles.actions}>{attach}{queue}{primary}</View>
           </>
-        ) : <View style={styles.line}>{attach}{input}{primary}</View>}
+        ) : <View style={styles.line}>{attach}{input}<View style={styles.actions}>{queue}{primary}</View></View>}
       </View>
     </View>
   )
@@ -151,7 +164,7 @@ const styles = StyleSheet.create({
   conversationSeat: { alignSelf: 'center', width: '100%', maxWidth: CONVERSATION_WIDTH + 2 * CONVERSATION_INSET, paddingHorizontal: CONVERSATION_INSET },
   conversationCard: { minHeight: 96, justifyContent: 'space-between', padding: 10, gap: 8, borderWidth: 1, borderRadius: 20 },
   line: { flexDirection: 'row', alignItems: 'flex-end' },
-  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
+  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
   photos: { gap: 8, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 8 },
   photo: { width: 64, height: 64, borderRadius: 12 },
   unpick: { position: 'absolute', top: -5, right: -5, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
@@ -160,4 +173,5 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 16, lineHeight: 22, paddingTop: 7, paddingBottom: 7, paddingRight: 6, maxHeight: 130 },
   conversationInput: { flex: 0, minHeight: 30, paddingHorizontal: 6, paddingTop: 4, paddingBottom: 4 },
   send: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  sendChoice: { minHeight: 44, borderRadius: 22, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 4 },
 })
