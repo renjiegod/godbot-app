@@ -25,6 +25,7 @@ import { workPhrase } from '../ui/phrases.ts'
 import { ActionRow, DelegatedProgressRow, Dock } from './chat/dock.tsx'
 import { Composer, type Photo } from './chat/composer.tsx'
 import { MessageQueue, type ChatQueue } from './chat/message-queue.tsx'
+import type { ChatSendMode } from './chat/send-mode.ts'
 import { BotDeliveries } from './chat/bot-deliveries.tsx'
 import { BotGoalCard } from './chat/bot-goal.tsx'
 import { AutomationPanel } from './automation.tsx'
@@ -106,7 +107,7 @@ export function prefetchChat(call: (endpoint: string, payload?: unknown) => Prom
 
 // Messages the phone sent that the chat has not shown back yet, per chat. They live
 // outside the screen so a send keeps going, and stays visible, across chat switches.
-interface Outgoing { item: ChatItem; photos: Photo[]; sessionId: string; known?: Set<string> }
+interface Outgoing { item: ChatItem; photos: Photo[]; sessionId: string; delivery?: ChatSendMode; known?: Set<string> }
 const outbox = new Map<string, Outgoing[]>()
 const outboxListeners = new Set<() => void>()
 const EMPTY: Outgoing[] = []
@@ -139,6 +140,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const targetKey = `${computer?.hostDeviceId ?? ''}:${room !== undefined ? 'room' : 'bot'}:${id}`
   const supportsQueue = hello?.capabilities.includes('chat-queue') === true
   const supportsQueueUpdate = hello?.capabilities.includes('chat-queue-update') === true
+  const supportsSendMode = hello?.capabilities.includes('chat-send-mode') === true
   const activePart = boardPart ?? bot?.sessionId ?? (supportsQueue ? room?.sessionId : undefined)
   const chatKey = (activePart === undefined ? targetKey : `${targetKey}:${activePart}`) + (boardPart ? ':board:'+(boardMessage??boardTurn??'') : '')
   const cached = pages.get(chatKey)
@@ -475,7 +477,8 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       if (key !== latestKey.current) { mark('failed'); return }
       const kept = pages.get(key)
       const priorKeys = new Set(keysOf([...(kept?.older ?? []), ...(kept?.page.items ?? [])]))
-      await call('send', { sessionId: entry.sessionId, requestId: localId, text: entry.item.text ?? '', ...(images.length > 0 ? { images } : {}) })
+      await call('send', { sessionId: entry.sessionId, requestId: localId, text: entry.item.text ?? '',
+        ...(supportsSendMode ? entry.delivery : undefined), ...(images.length > 0 ? { images } : {}) })
       mark('sending', priorKeys)
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
       if (key === latestKey.current) void latest.current(generation.current)
@@ -483,7 +486,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       mark('failed')
       if (key === latestKey.current) setLoadError(failure instanceof Error ? failure.message : String(failure))
     }
-  }, [call])
+  }, [call, supportsSendMode])
   const [goalPanel, setGoalPanel] = useState<string | null>(null)
   const canUseGoals = hello?.capabilities.includes('bot-goals') === true
   const botGoal = team?.botGoals?.[sessionId]
@@ -492,7 +495,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
   const canWriteGoal = !team?.readOnly && (goalOwner?.sessionId === sessionId || goalOwner?.openParts?.some(part => part.sessionId === sessionId) === true)
   const latestKey = useRef(chatKey)
   latestKey.current = chatKey
-  const send = async (text: string, photos: Photo[]) => {
+  const send = async (text: string, photos: Photo[], delivery?: ChatSendMode) => {
     if (sessionReadOnly || team?.readOnly) return
     const goal = bot && /^\/goal(?:\s+([\s\S]*))?$/iu.exec(text)
     if (goal && bot) {
@@ -511,7 +514,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
       return
     }
     const localId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    const entry: Outgoing = { item: { kind: 'user', text, local: 'sending', localId, time: Date.now(), ...(photos.length > 0 ? { localImages: photos.map(photo => photo.uri) } : {}) }, photos, sessionId }
+    const entry: Outgoing = { item: { kind: 'user', text, local: 'sending', localId, time: Date.now(), ...(photos.length > 0 ? { localImages: photos.map(photo => photo.uri) } : {}) }, photos, sessionId, delivery }
     setOutbox(chatKey, list => [...list, entry])
     // Once the new row is laid out, bring the latest messages into view.
     setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60)
@@ -707,6 +710,7 @@ export function ChatView({ bot, room, header, onMissing, sessionReadOnly = false
           )}
         </View>
       ) : <Composer key={chatKey} name={bot?.name ?? room?.name ?? ''} conversation={conversation} running={running} canStop={canStop}
+        sendTarget={supportsSendMode && bot !== undefined ? queue : undefined}
         canAttach={hello?.capabilities?.includes('send-images') === true} bots={mentionBots} everyone={room !== undefined && mentionBots.length > 1}
         localName={computer?.name || t('This workbench')} sections={team?.sections} loadDirectory={room === undefined && online ? loadMentionDirectory : undefined}
         onSend={send} onStop={stop} p={p} />}
