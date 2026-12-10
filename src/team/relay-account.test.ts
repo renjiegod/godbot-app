@@ -4,12 +4,16 @@ import {
   deviceIdFor, generateKeyPair, signRelayAccountLink, verifyRelayAccountLink,
   type RelayAccountLink,
 } from '../../godbot/link/index.ts'
-import { accountComputer, accountDeviceRow, accountMachines, signInToRelay, verifiedDevices } from './relay-account.ts'
+import { accountComputer, accountDeviceRow, accountError, accountMachines, signInToRelay, verifiedDevices } from './relay-account.ts'
 
 const accountId = '5e16d87e-3c63-45fb-9630-c21573068b50'
 const phoneId = '22364e87-1715-4b5b-aac4-712ca1fd37cc'
 const hostId = '8e640c1b-638d-4f38-9c78-b5c96e7fe706'
 const bearer = 'a'.repeat(43)
+
+test('Android shows a localized account error when native fetch fails', () => {
+  assert.equal(accountError(new Error('fetch failed: java.io.IOException: unexpected end of stream'), true), 'Could not reach the relay account service.')
+})
 
 test('Android enrollment signs distinct team and machine identities and sends no password or private key', async t => {
   const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = []
