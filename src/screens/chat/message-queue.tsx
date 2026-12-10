@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { t } from '../../ui/i18n.ts'
 import { CheckIcon, CloseIcon, PencilIcon, TrashIcon } from '../../ui/icons.tsx'
 import { type, useTheme } from '../../ui/tokens.ts'
+import type { ChatSendTarget } from './send-mode.ts'
 
 interface QueuedMessage {
   id: string
@@ -11,9 +12,8 @@ interface QueuedMessage {
   content: { type: string; text?: string; attachment?: { name?: string } }[]
 }
 
-export interface ChatQueue {
+export interface ChatQueue extends ChatSendTarget {
   sessionId: string
-  running: boolean
   canSteer: boolean
   items: QueuedMessage[]
 }

@@ -33,6 +33,7 @@ For a relay without account support, open **Godbot → Settings → Phone** on t
 ## What you can do
 
 - **Stay in the conversation.** Read replies, send messages or attachments, and follow individual Bots or group chats. In a group, open a member's work to watch its tool calls as they run, and stop it. In a Bot chat, type `@` to find Bots on connected workbenches by machine, section, or Bot name. Select the Bot to include its exact address in your message.
+- **Send a follow-up.** On compatible hosts, tap **Steer** to send a follow-up into a running private chat. Tap **Queue** to send it after the current turn.
 - **Transfer files and text between your devices.** Open **File Transfer** and choose another device signed in to the same relay account. Send messages, links, and original files directly. The receiving device can collect them later. Supported images appear in the conversation. Double-tap an image to enlarge it, or long-press to copy it or save the original. Set the account’s retention in **File Transfer → Settings**. It defaults to seven days.
 - **Respond to approvals.** Open **Needs you** for questions and approval requests from your team.
 - **Track and review work.** Open **Work board** in the team drawer or long-press a message to create a draft. Assign it to a Bot, request changes, and accept the current evidence. Your paired computer saves the same item for Web and Android.
