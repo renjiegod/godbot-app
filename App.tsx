@@ -17,12 +17,12 @@ import { DEMO, DemoProvider, TeamProvider, useTeam } from './src/team/context.ts
 import { ErrorBoundary } from './src/ui/error-boundary.tsx'
 import { palette, ThemeContext, useTheme } from './src/ui/tokens.ts'
 import { Pair } from './src/screens/Pair.tsx'
-import { RelayAccount, type AccountDeviceRow } from './src/screens/RelayAccount.tsx'
+import { RelayAccount } from './src/screens/RelayAccount.tsx'
 import { FileTransfer } from './src/screens/FileTransfer.tsx'
 import ShellB from './src/nav/ShellB.tsx'
 import { RemoteComputers } from './src/machine/Computers.tsx'
 import { type SavedMachine } from './src/machine/model.ts'
-import { accountComputer, accountMachines, DEFAULT_RELAY } from './src/team/relay-account.ts'
+import { accountComputer, accountDeviceRow, accountMachines, DEFAULT_RELAY, type AccountDeviceRow } from './src/team/relay-account.ts'
 import { useRelayAccount } from './src/team/use-relay-account.ts'
 import { pruneExpiredTransferCache } from './src/team/transfers.ts'
 
@@ -201,25 +201,10 @@ function Boot() {
     return () => subscription.remove()
   }, [])
 
-  const actions = useMemo<ComputerActions>(() => ({
-    add: () => setAdding(true),
-    account: () => setAccountOpen(true),
-    transfers: () => setTransferOpen(true),
-    accountName: account?.username,
-    machines: colors => { setAppearance(colors); setInitialMachine(null); setMachines(true) },
-    switchTo: id => void setActiveComputer(id).then(loadComputer).then(next => setComputer(next ?? null)),
-    reload: () => void loadComputer().then(next => setComputer(next ?? null)),
-  }), [account?.username])
   const paired = useCallback((next: SavedComputer) => { setAdding(false); setOffer(null); setMachines(false); setComputer(next) }, [])
-
-  if (DEMO && lang !== undefined && seenReady) {
-    return <ComputersCtx.Provider value={actions}><DemoProvider><ThemedShell lang={lang} /></DemoProvider></ComputersCtx.Provider>
-  }
-  if (bootError !== null) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.main }}><Text style={{ color: p.danger }}>{bootError}</Text></View>
-  if (identity === null || computer === undefined || lang === undefined || !seenReady || !relay.ready) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.main }}><ActivityIndicator color={p.accent} /></View>
-  const openMachines = () => { setInitialMachine(null); setAdding(false); setOffer(null); setMachines(true) }
-  const closeAccount = () => { relay.cancelGitHub(); openFirstAccountTeam.current = false; setAccountOpen(false) }
-  const openAccountDevice = (row: AccountDeviceRow) => {
+  const openMachines = useCallback(() => { setInitialMachine(null); setAdding(false); setOffer(null); setMachines(true) }, [])
+  const closeAccount = useCallback(() => { relay.cancelGitHub(); openFirstAccountTeam.current = false; setAccountOpen(false) }, [relay.cancelGitHub])
+  const openAccountDevice = useCallback((row: AccountDeviceRow) => {
     const device = devices?.find(item => item.deviceId === row.id)
     if (!account || !device) return
     if (row.kind === 'machine') {
@@ -233,13 +218,34 @@ function Boot() {
         if (next?.relayAccount?.sessionId === account.deviceId) { paired(next); closeAccount() }
       }).catch(failure => setBootError(errorText(failure)))
     }
+  }, [account, accountTargets, closeAccount, devices, openMachines, paired])
+
+  const actions = useMemo<ComputerActions>(() => ({
+    add: () => setAdding(true),
+    account: () => setAccountOpen(true),
+    transfers: () => setTransferOpen(true),
+    accountName: account?.username,
+    accountDirectory: account ? {
+      deviceId: account.deviceId,
+      devices: devices?.filter(device => device.links.length > 0).map(accountDeviceRow) ?? null,
+      busy: relay.busy,
+      error: relay.error,
+      onOpen: openAccountDevice,
+      onRefresh: () => relay.refresh(),
+    } : undefined,
+    machines: colors => { setAppearance(colors); setInitialMachine(null); setMachines(true) },
+    switchTo: id => void setActiveComputer(id).then(loadComputer).then(next => setComputer(next ?? null)),
+    reload: () => void loadComputer().then(next => setComputer(next ?? null)),
+  }), [account, devices, openAccountDevice, relay.busy, relay.error, relay.refresh])
+
+  if (DEMO && lang !== undefined && seenReady) {
+    return <ComputersCtx.Provider value={actions}><DemoProvider><ThemedShell lang={lang} /></DemoProvider></ComputersCtx.Provider>
   }
+  if (bootError !== null) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.main }}><Text style={{ color: p.danger }}>{bootError}</Text></View>
+  if (identity === null || computer === undefined || lang === undefined || !seenReady || !relay.ready) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.main }}><ActivityIndicator color={p.accent} /></View>
   let content: React.ReactNode
   if (accountOpen) content = <ThemeProvider><RelayAccount defaultServer={computer?.server ?? DEFAULT_RELAY} account={account}
-    devices={devices?.map(device => ({
-      id: device.deviceId, name: device.name || device.deviceId, online: device.links.some(link => link.online === true),
-      kind: device.links.some(link => link.kind === 'team-host') ? 'workbench' : device.links.some(link => link.kind === 'computer-host') ? 'machine' : 'controller',
-    })) ?? null} busy={relay.busy} error={relay.error} onClose={closeAccount}
+    devices={devices?.map(accountDeviceRow) ?? null} busy={relay.busy} error={relay.error} onClose={closeAccount}
     onLogin={credentials => { openFirstAccountTeam.current = computer === null && !machines; relay.login(credentials) }}
     onLoginWithGitHub={server => { openFirstAccountTeam.current = computer === null && !machines; relay.loginWithGitHub(server) }}
     githubAuthorization={relay.githubAuthorization} onReopenGitHub={relay.reopenGitHub} onCancelGitHub={relay.cancelGitHub}

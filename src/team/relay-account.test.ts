@@ -4,7 +4,7 @@ import {
   deviceIdFor, generateKeyPair, signRelayAccountLink, verifyRelayAccountLink,
   type RelayAccountLink,
 } from '../../godbot/link/index.ts'
-import { accountComputer, accountMachines, signInToRelay, verifiedDevices } from './relay-account.ts'
+import { accountComputer, accountDeviceRow, accountMachines, signInToRelay, verifiedDevices } from './relay-account.ts'
 
 const accountId = '5e16d87e-3c63-45fb-9630-c21573068b50'
 const phoneId = '22364e87-1715-4b5b-aac4-712ca1fd37cc'
@@ -50,7 +50,7 @@ test('only a signed roster entry can become an account workbench or remote host'
   assert.equal(captured.accountKey, proof.accountKey)
   function signed(kind: 'team-host' | 'computer-host') {
     const { publicKey } = generateKeyPair()
-    const link = { deviceId: deviceIdFor(publicKey), identityKey: publicKey, role: 'host' as const, kind, online: true }
+    const link = { deviceId: deviceIdFor(publicKey), identityKey: publicKey, role: 'host' as const, kind, online: kind === 'computer-host' }
     return { ...link, signature: signRelayAccountLink(proof.signingSeed, accountId, hostId, link) }
   }
   const team = signed('team-host'), machine = signed('computer-host')
@@ -62,6 +62,8 @@ test('only a signed roster entry can become an account workbench or remote host'
   }])
   assert.deepEqual(directory.map(device => device.links.map(link => link.kind)), [['team-host', 'computer-host'], []])
   assert.equal(accountComputer(session, directory[0], 'team-host')?.hostDeviceId, team.deviceId)
+  assert.deepEqual(accountDeviceRow(directory[0]), { id: hostId, name: 'Studio', kind: 'workbench', online: false, hostDeviceId: team.deviceId })
+  assert.deepEqual(accountDeviceRow({ ...directory[0], links: [machine] }), { id: hostId, name: 'Studio', kind: 'machine', online: true, hostDeviceId: machine.deviceId })
   assert.deepEqual(accountMachines(session, directory).map(({ hostDeviceId, relayAccount }) => [hostDeviceId, relayAccount]), [
     [machine.deviceId, { sessionId: phoneId, kind: 'computer-host' }],
   ])

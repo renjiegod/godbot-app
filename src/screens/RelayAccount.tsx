@@ -1,17 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { relaySupportsGitHub, type RelayCredentials } from '../team/relay-account.ts'
+import { relaySupportsGitHub, type AccountDeviceRow, type RelayCredentials } from '../team/relay-account.ts'
 import { t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
-import { BackRow, Row, Section } from './manage.tsx'
-
-export interface AccountDeviceRow {
-  id: string
-  name: string
-  online: boolean
-  kind: 'workbench' | 'machine' | 'controller'
-}
+import { AccountDevices, BackRow, Row, Section } from './manage.tsx'
 
 interface AccountProps {
   defaultServer: string
@@ -106,8 +99,6 @@ function Login({ defaultServer, busy, onLogin, githubAuthorization, onLoginWithG
   )
 }
 
-const kindLabel = { workbench: 'Workbench', machine: 'Terminal & desktop', controller: 'Controller' } as const
-
 export function RelayAccount(props: AccountProps) {
   const { p } = useTheme()
   const insets = useSafeAreaInsets()
@@ -116,10 +107,10 @@ export function RelayAccount(props: AccountProps) {
     const back = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true })
     return () => back.remove()
   }, [onClose])
-  const revoke = (device: AccountDeviceRow) => {
-    Alert.alert(t('Revoke access for {name}?', { name: device.name }), t('This device will need to sign in again to access this account.'), [
+  const revoke = (id: string, name: string) => {
+    Alert.alert(t('Revoke access for {name}?', { name }), t('This device will need to sign in again to access this account.'), [
       { text: t('Cancel'), style: 'cancel' },
-      { text: t('Revoke access'), style: 'destructive', onPress: () => onRevoke(device.id) },
+      { text: t('Revoke access'), style: 'destructive', onPress: () => onRevoke(id) },
     ])
   }
   return (
@@ -134,31 +125,12 @@ export function RelayAccount(props: AccountProps) {
             <Row label={t('Refresh devices')} onPress={onRefresh} disabled={busy} />
             <Row label={t('Sign out')} onPress={onSignOut} disabled={busy} />
           </Section>
-          <Section label={t('Account devices')}>
-            {devices !== null && !devices.some(device => device.kind !== 'controller') &&
-              <Row label={t('No workbenches or remote devices yet')} hint={t('Sign in to the same relay account on your workbench.')} />}
-            {devices?.map(device => {
-              const own = device.id === account.deviceId
-              const open = device.kind !== 'controller'
-              const status = t(own ? 'This device' : device.online ? 'Online' : 'Offline')
-              return <Row key={device.id} label={device.name} hint={t(kindLabel[device.kind]) + ' · ' + status}
-                end={<View style={{ flexDirection: 'row', gap: 12 }}>
-                  {open && <Pressable accessibilityRole="button" accessibilityLabel={t('Open {name}', { name: device.name })}
-                    disabled={busy} onPress={() => onOpen(device)} style={styles.deviceAction}>
-                    <Text style={[typeScale.small, { color: p.accent }]}>{t('Open')}</Text>
-                  </Pressable>}
-                  {!own && <Pressable accessibilityRole="button" accessibilityLabel={t('Revoke access for {name}', { name: device.name })}
-                    disabled={busy} onPress={() => revoke(device)} style={styles.deviceAction}>
-                    <Text style={[typeScale.small, { color: p.danger }]}>{t('Revoke')}</Text>
-                  </Pressable>}
-                </View>} />
-            })}
-          </Section>
+          <AccountDevices deviceId={account.deviceId} devices={devices} busy={busy} error={error} onOpen={onOpen} onRevoke={revoke} />
         </> : <Login defaultServer={props.defaultServer} busy={busy} onLogin={props.onLogin}
           githubAuthorization={props.githubAuthorization} onLoginWithGitHub={props.onLoginWithGitHub}
           onReopenGitHub={props.onReopenGitHub} onCancelGitHub={props.onCancelGitHub} />}
-        {(busy || (account && devices === null && !error)) && <ActivityIndicator color={p.accent} style={{ marginTop: 18 }} />}
-        {error && <Text accessibilityRole="alert" style={[typeScale.settingsRow, styles.error, { color: p.danger }]}>{t(error)}</Text>}
+        {busy && (!account || devices !== null || error) && <ActivityIndicator color={p.accent} style={{ marginTop: 18 }} />}
+        {!account && error && <Text accessibilityRole="alert" style={[typeScale.settingsRow, styles.error, { color: p.danger }]}>{t(error)}</Text>}
       </ScrollView>
     </KeyboardAvoidingView>
   )
@@ -169,6 +141,5 @@ const styles = StyleSheet.create({
   input: { minHeight: 48, borderRadius: radius.input, paddingHorizontal: 12, paddingVertical: 8 },
   action: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.input },
   githubStatus: { gap: 10 },
-  deviceAction: { minHeight: 44, justifyContent: 'center' },
   error: { marginHorizontal: 20, marginTop: 15 },
 })

@@ -25,6 +25,14 @@ export interface RelayCredentials {
   register: boolean
 }
 
+export interface AccountDeviceRow {
+  id: string
+  name: string
+  online: boolean
+  kind: 'workbench' | 'machine' | 'controller'
+  hostDeviceId?: string
+}
+
 export interface PendingGitHubLogin {
   server: string
   flowToken: string
@@ -192,6 +200,19 @@ export async function listRelayDevices(session: RelayAccountSession): Promise<Re
 export async function revokeRelayDevice(session: RelayAccountSession, deviceId: string): Promise<void> {
   if (!uuid.test(deviceId)) throw new Error('The relay returned an invalid device list.')
   await request(session.server, '/v1/account/devices/' + deviceId, { method: 'DELETE', token: session.token })
+}
+
+export function accountDeviceRow(device: RelayAccountDevice): AccountDeviceRow {
+  const workbench = device.links.find(link => link.kind === 'team-host' && link.role === 'host')
+  const machine = device.links.find(link => link.kind === 'computer-host' && link.role === 'host')
+  const host = workbench ?? machine
+  return {
+    id: device.deviceId,
+    name: device.name || device.deviceId,
+    kind: workbench ? 'workbench' : machine ? 'machine' : 'controller',
+    online: host ? host.online === true : device.links.some(link => link.online === true),
+    hostDeviceId: host?.deviceId,
+  }
 }
 
 export function accountComputer(session: RelayAccountSession, device: RelayAccountDevice, kind: 'team-host' | 'computer-host'): SavedComputer | null {
