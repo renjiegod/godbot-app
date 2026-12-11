@@ -36,7 +36,7 @@ import { LocalAgents } from '../screens/local-agents.tsx'
 import { WorkbenchMaintenance } from '../screens/workbench-maintenance.tsx'
 import { LocalAgentUsage } from '../screens/local-agent-usage.tsx'
 import { Side } from '../screens/side.tsx'
-import { BotBrowser } from '../screens/manage.tsx'
+import { BotBrowser, BotComputer } from '../screens/manage.tsx'
 import type { Bot, Room } from '../connection.ts'
 import { pendingCountOf } from './pending.ts'
 import { activeChatTarget, openChat } from './open-chat.ts'
@@ -487,6 +487,7 @@ function Inner({ initial }: { initial: ChatTarget | null }) {
       <Stack.Screen name="Folder" component={Folder} />
       <Stack.Screen name="Usage" component={Usage} />
       <Stack.Screen name="BotBrowser">{({ route, navigation }: any) => <BotBrowser bot={route.params.bot} navigation={navigation} />}</Stack.Screen>
+      <Stack.Screen name="BotComputer" component={BotComputer} />
       <Stack.Screen name="Side">{({ route, navigation }: any) => <Side bot={route.params.bot} sessionId={route.params.sessionId} navigation={navigation} />}</Stack.Screen>
       <Stack.Group screenOptions={{ presentation: 'modal', animation: RISE }}>
         <Stack.Screen name="Settings" component={SettingsSheet} />

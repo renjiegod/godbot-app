@@ -588,6 +588,44 @@ async function main() {
     r.write = '(none: the computer has no Bot browser for the phone)'
   })
 
+  await page('bot-computer', 'computer-system-status · computer-set-level', async (r) => {
+    const openComputer = async name => {
+      await openBotDetails(name)
+      await tapOn('the Computer tab', 'Computer')
+      await wait('Bot computer use', 'Computer use')
+    }
+    if ((await state()).computer?.perBot !== true) {
+      await openComputer(main.name)
+      await wait('the older host message', 'Update Godbot on this computer to manage computer use by Bot.')
+      r.read = 'older host reports that per-Bot control requires an update'
+      r.write = '(read only)'
+      return
+    }
+    await openComputer(main.name)
+    await wait('the Main Bot hint', "Desktop access requires a private Bot. Open another Bot's details to set it up.")
+    await relaunch()
+    const levelName = { off: 'Off', view: 'View only', background: 'Background', foreground: 'Foreground' }
+    const testBot = await channel('create-bot', { name: `Desktop Bot ${TAG}` })
+    const waitForLevel = level => waitFor(nodes => nodes.find(node => node.checked && node.desc === levelName[level]), `selected level ${level}`)
+    try {
+      const before = (await state()).computer
+      await openComputer(testBot.name)
+      await waitForLevel(before.bots[testBot.id].level)
+      await tapOn('view-only level on Android', levelName.view)
+      const changed = await until(state, team => team.computer.bots[testBot.id].level === 'view', 'Android level saved on the host')
+      for (const [id, bot] of Object.entries(before.bots)) {
+        if (id !== testBot.id && changed.computer.bots[id]?.level !== bot.level) throw new Error('Android changed a second Bot’s level')
+      }
+      await channel('computer-set-level', { botId: testBot.id, perBot: true, level: 'background' })
+      await waitForLevel('background')
+      shot('bot-computer')
+      r.read = 'host change appeared on the selected Bot’s Android screen'
+      r.write = 'Android updated one Bot, and the host left the other Bots unchanged'
+    } finally {
+      await channel('delete-bot', { id: testBot.id })
+    }
+  })
+
   await page('secrets', 'secret-set · secret-delete', async (r) => {
     const name = `E2E_SECRET_${TAG.toUpperCase()}`
     await openSettingsPage('Secrets')
