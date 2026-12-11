@@ -11,7 +11,7 @@
 //
 // Gated writes (keys, secrets, connectors, capabilities) ask for the screen lock: the script
 // sets PIN 1234 for the run, enters it when asked, and clears it at the end.
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -589,6 +589,14 @@ async function main() {
   })
 
   await page('bot-computer', 'computer-system-status · computer-set-level', async (r) => {
+    await openDrawer()
+    await tapOn('the Settings button', 'Settings')
+    await wait('Settings', 'Done')
+    await scrollTo(nodes => {
+      if (find(nodes, 'Computer use', 'Let Bots use the computer')) throw new Error('Settings contains a team-wide entry for Bot computer use')
+      return find(nodes, 'About Godbot')
+    }, 'the last row in Settings')
+    await relaunch()
     const openComputer = async name => {
       await openBotDetails(name)
       await tapOn('the Computer tab', 'Computer')
@@ -605,24 +613,40 @@ async function main() {
     await wait('the Main Bot hint', "Desktop access requires a private Bot. Open another Bot's details to set it up.")
     await relaunch()
     const levelName = { off: 'Off', view: 'View only', background: 'Background', foreground: 'Foreground' }
-    const testBot = await channel('create-bot', { name: `Desktop Bot ${TAG}` })
+    const bots = []
+    const createPrivateBot = async name => {
+      const workDir = join(info.workspace, name)
+      mkdirSync(workDir, { recursive: true })
+      const bot = await channel('create-bot', { name, workDir })
+      bots.push(bot)
+      await channel('update-bot', { id: bot.id, private: true })
+      return bot
+    }
     const waitForLevel = level => waitFor(nodes => nodes.find(node => node.checked && node.desc === levelName[level]), `selected level ${level}`)
     try {
+      const testBot = await createPrivateBot(`Desktop Bot ${TAG}`)
+      const otherBot = await createPrivateBot(`Other Desktop Bot ${TAG}`)
       const before = (await state()).computer
+      if (before.bots[testBot.id].level !== 'foreground' || before.bots[otherBot.id].level !== 'foreground') {
+        throw new Error('The host did not default both private Bots to Foreground')
+      }
       await openComputer(testBot.name)
-      await waitForLevel(before.bots[testBot.id].level)
-      await tapOn('view-only level on Android', levelName.view)
-      const changed = await until(state, team => team.computer.bots[testBot.id].level === 'view', 'Android level saved on the host')
+      await waitForLevel('foreground')
+      await wait('the host executor status section', /^Desktop executor$/i)
+      if (find(ui(), 'Let Bots use the computer')) throw new Error('Bot details contains a team-wide computer switch')
+      await tapOn('the per-Bot Off level on Android', levelName.off)
+      const changed = await until(state, team => team.computer.bots[testBot.id].level === 'off', 'Android turned this Bot off on the host')
+      await waitForLevel('off')
       for (const [id, bot] of Object.entries(before.bots)) {
         if (id !== testBot.id && changed.computer.bots[id]?.level !== bot.level) throw new Error('Android changed a second Bot’s level')
       }
       await channel('computer-set-level', { botId: testBot.id, perBot: true, level: 'background' })
       await waitForLevel('background')
       shot('bot-computer')
-      r.read = 'host change appeared on the selected Bot’s Android screen'
-      r.write = 'Android updated one Bot, and the host left the other Bots unchanged'
+      r.read = 'Foreground by default, host changes appeared in Bot details, and Settings had no computer-use entry'
+      r.write = 'Android turned one Bot off and the other private Bot stayed on Foreground'
     } finally {
-      await channel('delete-bot', { id: testBot.id })
+      for (const bot of bots) await channel('delete-bot', { id: bot.id })
     }
   })
 

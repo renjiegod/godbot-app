@@ -355,6 +355,7 @@ export function BotComputer({ route, navigation }: any) {
   const canCheck = supported && computer.macos === true && focused && online
   const writable = online && !team?.readOnly
   const main = isMain(team, botId)
+  const eligible = !main && bot?.private === true
   const [checking, setChecking] = useState(false)
   const [system, setSystem] = useState<ComputerSystemStatus | null>()
   const [saving, setSaving] = useState(false)
@@ -404,7 +405,7 @@ export function BotComputer({ route, navigation }: any) {
           <Section inset={0} label={t('Computer use level')}>
             {levels.map(({ id, label }) => {
               const checked = id === level
-              const disabled = main || !writable || saving
+              const disabled = !eligible || !writable || saving
               return <Pressable key={id} accessibilityRole="radio" accessibilityLabel={label}
                 accessibilityState={{ checked, disabled }} disabled={disabled} style={({ pressed }) => [styles.row, pressed && { backgroundColor: p.hover }]}
                 onPress={() => { if (!checked) void change('computer-set-level', { level: id, perBot: true }) }}>
