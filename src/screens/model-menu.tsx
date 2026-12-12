@@ -3,7 +3,8 @@ import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View, type Gest
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Bot, ModelOption, TeamState } from '../connection.ts'
 import { useTeam } from '../team/context.tsx'
-import { agentForModel, GODBOT_BUILTIN, isLocalModel, modelRoute, modelsForAgent, modelsForBot } from '../team/bot-details.ts'
+import { agentForModel, GODBOT_BUILTIN, isLocalModel, modelsForAgent, modelsForBot } from '../team/bot-details.ts'
+import { agentNameOf } from '../team/local-sign-in.ts'
 import { EFFORT_NAMES, SPEED_NAMES, boltsOf, shownOptions, shownValue, speedOf, type Picks } from '../team/model-options.ts'
 import { t } from '../ui/i18n.ts'
 import { BoltIcon, CheckIcon, ChevronRightIcon } from '../ui/icons.tsx'
@@ -13,8 +14,10 @@ import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 // models grouped by provider, the default one marked, and the thinking-level
 // slider and other options (speed and the like) of the picked model under them.
 
-type Model = NonNullable<TeamState['models']>[number] & { provider?: string; providerName?: string; reasoning?: Reasoning; options?: ModelOption[] }
+type Model = NonNullable<TeamState['models']>[number] & { reasoning?: Reasoning; input?: string[] }
 interface Reasoning { efforts?: { id: string; name: string }[]; defaultEffort?: string }
+type LocalModel = Omit<Model, 'ref'> & { id: string; inputModalities?: string[] }
+type ModelCatalog = { models?: Model[]; defaultModel?: TeamState['defaultModel'] }
 
 export function groupModels(models: Model[]): [string, Model[]][] {
   const groups = new Map<string, Model[]>()
@@ -277,6 +280,58 @@ function CatalogFeedback({ reading, empty, error }: { reading: boolean; empty: b
   )
 }
 
+// One catalog read belongs to one open picker and one host/agent.
+function DetailModelGroups({ route, current, providerName, writeError, onPick }: {
+  route: string; current?: string; providerName?: string; writeError: string | null; onPick: (ref: string) => void
+}) {
+  const { call, refresh, team } = useTeam()
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const local = isLocalModel(route)
+
+  useEffect(() => {
+    let active = true
+    async function read() {
+      try {
+        let answer: ModelCatalog | undefined
+        if (local) {
+          const rows = await call('local-agent-models', { route, fresh: true }) as LocalModel[]
+          if (Array.isArray(rows)) {
+            answer = { models: rows.map(({ id, provider = route, name, inputModalities, ...row }) => ({
+              ...row, id, provider, ref: `${provider}/${id}`, name: name || id, input: row.input ?? inputModalities,
+            })) }
+          }
+        } else {
+          answer = await call('models', { includeModels: true }) as ModelCatalog
+        }
+        if (!active) return
+        if (answer && Array.isArray(answer.models)) {
+          setCatalog(answer)
+          refresh?.()
+        } else {
+          // Older hosts return only a catalog key from the models endpoint.
+          const { models, defaultModel } = await call('state', { since: -1, avatars: 'ref' }) as ModelCatalog
+          if (active) setCatalog({ models, defaultModel })
+        }
+      } catch (failure) {
+        if (active) setError((failure as Error)?.message ?? String(failure))
+      }
+    }
+    void read()
+    return () => { active = false }
+  }, [call, local, refresh, route])
+
+  const routeModels = modelsForAgent(catalog?.models ?? [], route)
+  const models = local ? routeModels.map(row => ({ ...row, providerName: agentNameOf(route, row.providerName ?? providerName) })) : routeModels
+  const fallback = catalog?.defaultModel === undefined ? team?.defaultModel : catalog.defaultModel
+  return (
+    <>
+      {catalog ? <ModelGroups models={models} current={current} fallback={fallback} onPick={onPick} /> : null}
+      <CatalogFeedback reading={catalog === null && error === null} empty={models.length === 0} error={writeError ?? error} />
+    </>
+  )
+}
+
 // The model's other options under its thinking level, as on the desktop: Speed (and
 // any choice of a few values) as segments, an on/off option as a switch. Each pick
 // saves on the Bot at once; Default hands the option back to the agent's own setting.
@@ -340,9 +395,8 @@ function ModelOptionsSection({ options, picks, disabled, onPick }: { options: Mo
 // The trigger shows the model name over its provider and thinking level, as on the desktop.
 export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onManage: () => void; readOnly?: boolean }) {
   const { p } = useTheme()
-  const { team, call } = useTeam()
+  const { team, call, computer, hello } = useTeam()
   const [open, setOpen] = useState(false)
-  const { read, reading, error: readError } = useReadModels()
   const [writing, setWriting] = useState(false)
   const saving = useRef(false)
   const [error, setError] = useState<string | null>(null)
@@ -375,7 +429,6 @@ export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onMan
   const show = () => {
     if (readOnly) return
     setOpen(true)
-    void read(modelRoute(model?.ref))
   }
   return (
     <>
@@ -399,10 +452,12 @@ export function ModelMenu({ bot, onManage, readOnly = false }: { bot: Bot; onMan
         <Pressable style={styles.scrim} onPress={() => setOpen(false)} accessibilityLabel={t('Close')} />
         <View style={[styles.sheet, { backgroundColor: p.card, paddingBottom: insets.bottom + 8 }]}>
           <View style={[styles.grab, { backgroundColor: p.line }]} />
-          <View pointerEvents={writing || readOnly ? 'none' : 'auto'} accessibilityElementsHidden={readOnly} importantForAccessibility={readOnly ? 'no-hide-descendants' : 'auto'}>
-            <ModelGroups models={models} current={model?.ref} fallback={team?.defaultModel} onPick={ref => { if (ref !== bot.model) void save({ model: ref }) }} />
-          </View>
-          <CatalogFeedback reading={reading} empty={models.length === 0} error={error ?? readError} />
+          {open && !readOnly ? (
+            <View pointerEvents={writing ? 'none' : 'auto'}>
+              <DetailModelGroups key={`${computer?.hostDeviceId ?? ''}:${hello?.boot ?? ''}:${route}`} route={route} current={model?.ref} providerName={models[0]?.providerName}
+                writeError={error} onPick={ref => { if (ref !== bot.model) void save({ model: ref }) }} />
+            </View>
+          ) : null}
           {model && (reasoning?.efforts?.length ?? 0) > 0 && !readOnly ? (
             <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line, marginTop: 6 }}>
               <EffortBar key={model.ref} reasoning={reasoning} current={reasoning?.efforts?.some(e => e.id === bot.effort) ? bot.effort : undefined}
