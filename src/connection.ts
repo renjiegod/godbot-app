@@ -238,6 +238,26 @@ export interface BackgroundTask {
   stop?: boolean
 }
 
+export interface ComputerProvider {
+  state: 'loading' | 'ready' | 'error' | 'missing' | 'occupied' | 'unsupported' | 'off'
+}
+
+export type ComputerLevel = 'off' | 'view' | 'background' | 'foreground'
+
+export interface BotComputerSettings {
+  level: ComputerLevel
+  apps?: Record<string, { name?: string }>
+}
+
+export interface ComputerSystemStatus {
+  provider?: ComputerProvider
+  permissionApp?: string
+  console?: 'unlocked' | 'locked' | 'unavailable'
+  accessibility?: boolean
+  screenRecording?: boolean
+  managedComputerHost?: boolean
+}
+
 export interface TeamState {
   revision: number
   unchanged?: boolean
@@ -272,6 +292,13 @@ export interface TeamState {
   connectorRequests?: Record<string, ConnectorRequest[]>
   connectors?: ConnectorsView
   capabilities?: CapabilityItem[]
+  computer?: {
+    perBot?: boolean
+    macos?: boolean
+    provider?: ComputerProvider
+    levels?: string[]
+    bots?: Record<string, BotComputerSettings>
+  }
   browserHolds?: Record<string, { by?: string; reason?: string; note?: string; callId?: string }>
   btwCards?: Record<string, { id: string; partId?: string; question?: string; answer?: string; failure?: string; status?: string }[]>
   sideChats?: Record<string, { chatId: string; entries?: { id: string; question?: string; answer?: string; status?: string; failure?: string }[] }[]>

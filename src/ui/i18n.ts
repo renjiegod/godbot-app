@@ -10,6 +10,15 @@ const ZH = DICTIONARY.zh as Record<string, string>
 const MOBILE_SENSE = new Set(['New', 'Light', 'Back', 'Unknown'])
 
 const MOBILE_ZH: Record<string, string> = {
+  'Desktop executor': '桌面执行器',
+  'A compatible signed Godbot desktop app is required.': '需要兼容的已签名 Godbot 桌面应用。',
+  "Desktop access is available in this Bot's own private chat.": '这个 Bot 可以在自己的私聊中使用电脑操控。',
+  "Desktop access requires a private Bot. Open another Bot's details to set it up.": '电脑操控需要隐私 Bot。请打开其他 Bot 的详情进行设置。',
+  'Enable {setting} in Bot details to use desktop access.': '在 Bot 详情开启「{setting}」后，即可在它的私聊中使用电脑操控。',
+  'Computer use is not available on this host': '这台电脑暂不支持 Bot 电脑操控',
+  'Update Godbot on this computer to manage computer use by Bot.': '请升级电脑上的 Godbot，然后为各个 Bot 设置电脑操控。',
+  'Grant system permissions in Godbot Web on the Mac.': '请在 Mac 上的 Godbot 网页工作台授权。',
+  'Allowed apps': '已授权的应用',
   'This workbench': '当前工作台',
   'Ungrouped': '未分组',
   'Finding Bots on other computers…': '正在查找其他电脑上的 Bot…',

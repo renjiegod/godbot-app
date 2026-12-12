@@ -27,7 +27,7 @@ import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon } from '../ui/ic
 import { IconButton } from '../ui/buttons.tsx'
 import { Avatar, COLOR_PAINT, RoomAvatar } from '../ui/marks.tsx'
 import { inkColor, radius, shadow, type as typeScale, useTheme, type Palette } from '../ui/tokens.ts'
-import type { Bot, CapabilityStatus, Room, TeamState } from '../connection.ts'
+import type { Bot, CapabilityStatus, ComputerLevel, ComputerProvider, ComputerSystemStatus, Room, TeamState } from '../connection.ts'
 import { capabilityStatusText } from '../team/capabilities.ts'
 import { modelOf, ModelMenu, ModelPicker, useModelDraft } from './model-menu.tsx'
 import { cliStatus, useDiscoveredAgents } from './local-agents.tsx'
@@ -268,6 +268,7 @@ function BotDetailsContent({ bot, team, writable, hasRouting, hasFailover, hasSe
           <View style={[styles.tabs, { backgroundColor: p.hover }]} accessibilityRole="tablist">
             <View accessibilityRole="tab" accessibilityState={{ selected: true }} style={[styles.tab, { backgroundColor: p.card }]}><Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t('Details')}</Text></View>
             <Pressable accessibilityRole="tab" onPress={() => navigation.navigate('BotBrowser', { bot })} style={styles.tab}><Text style={[typeScale.small, { color: p.ink2 }]}>{t('Browser')}</Text></Pressable>
+            <Pressable accessibilityRole="tab" onPress={() => navigation.navigate('BotComputer', { botId: bot.id })} style={styles.tab}><Text style={[typeScale.small, { color: p.ink2 }]}>{t('Computer')}</Text></Pressable>
           </View>
           {appearanceOpen && writable ? <BotAppearance bot={bot} save={save} /> : null}
           <Row label={t('View Bot work')} onPress={() => navigation.navigate('WorkBoard', { filters: { owner: bot.id } })} />
@@ -329,6 +330,116 @@ function BotDetailsContent({ bot, team, writable, hasRouting, hasFailover, hasSe
 }
 
 type ManageWrite = ReturnType<typeof useWrite>['run']
+
+const COMPUTER_LEVEL_NAMES: Record<ComputerLevel, string> = { off: 'Off', view: 'View only', background: 'Background', foreground: 'Foreground' }
+const COMPUTER_PROVIDER_NAMES: Record<ComputerProvider['state'], string> = {
+  off: 'Off',
+  loading: 'Loading the provider…',
+  ready: 'Ready',
+  error: 'Could not load the provider',
+  missing: 'A compatible signed Godbot desktop app is required.',
+  occupied: 'Another computer-use provider is running',
+  unsupported: 'Computer use is not available on this host',
+}
+
+export function BotComputer({ route, navigation }: any) {
+  const botId = route.params?.botId as string
+  const { p } = useTheme()
+  const insets = useSafeAreaInsets()
+  const { team, online, call, refresh } = useTeam()
+  const { run, error } = useWrite(navigation)
+  const focused = useIsFocused()
+  const computer = team?.computer
+  const bot = botOf(team, botId)
+  const supported = computer?.perBot === true
+  const canCheck = supported && computer.macos === true && focused && online
+  const writable = online && !team?.readOnly
+  const main = isMain(team, botId)
+  const eligible = !main && bot?.private === true
+  const [checking, setChecking] = useState(false)
+  const [system, setSystem] = useState<ComputerSystemStatus | null>()
+  const [saving, setSaving] = useState(false)
+  const probe = useRef(0)
+  const check = useCallback(async () => {
+    const current = ++probe.current
+    setChecking(true)
+    const view = await call('computer-system-status').catch(() => null) as ComputerSystemStatus | null
+    if (probe.current === current) {
+      setSystem(view)
+      setChecking(false)
+    }
+  }, [call])
+  useEffect(() => {
+    if (!canCheck) return
+    void check()
+    return () => { ++probe.current }
+  }, [canCheck, check])
+  const change = async (endpoint: string, body: Record<string, unknown>) => {
+    if (!writable || saving) return
+    setSaving(true)
+    try {
+      await run(endpoint, { botId, ...body })
+      refresh?.()
+    } finally {
+      setSaving(false)
+    }
+  }
+  const selected = computer?.bots?.[botId]
+  const level = selected?.level ?? 'off'
+  const levels = Object.entries(COMPUTER_LEVEL_NAMES)
+    .filter(([id]) => computer?.levels?.includes(id))
+    .map(([id, label]) => ({ id, label: t(label) }))
+  const apps = Object.entries(selected?.apps ?? {})
+  const provider = system?.provider?.state ?? computer?.provider?.state
+  const providerLabel = system === null && provider === 'loading' ? 'Not checked' : COMPUTER_PROVIDER_NAMES[provider ?? 'loading']
+  const unlocked = system?.console === 'unlocked'
+  const permissionStatus = (granted: boolean | undefined) => t(!unlocked || granted === undefined ? 'Not checked' : granted ? 'Allowed' : 'Not allowed')
+  return (
+    <Screen title={t('Computer use')}>
+      <BackRow title={t('Computer use')} onBack={() => navigation.goBack()} />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 24 }}>
+        {error ? <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger, marginTop: 6 }]}>{error}</Text> : null}
+        {!bot || !supported ? <Section inset={0}>
+          <Row label={t('Computer use')} hint={t('Update Godbot on this computer to manage computer use by Bot.')} />
+        </Section> : <>
+          <Section inset={0} label={t('Computer use level')}>
+            {levels.map(({ id, label }) => {
+              const checked = id === level
+              const disabled = !eligible || !writable || saving
+              return <Pressable key={id} accessibilityRole="radio" accessibilityLabel={label}
+                accessibilityState={{ checked, disabled }} disabled={disabled} style={({ pressed }) => [styles.row, pressed && { backgroundColor: p.hover }]}
+                onPress={() => { if (!checked) void change('computer-set-level', { level: id, perBot: true }) }}>
+                <Text style={[typeScale.settingsRow, { color: p.ink, flex: 1 }]}>{label}</Text>
+                {checked ? <CheckIcon color={p.accent} size={16} /> : null}
+              </Pressable>
+            })}
+          </Section>
+          <Text style={[typeScale.small, { color: p.ink3, marginTop: 6 }]}>{t(main
+            ? "Desktop access requires a private Bot. Open another Bot's details to set it up."
+            : bot.private === true ? "Desktop access is available in this Bot's own private chat."
+              : 'Enable {setting} in Bot details to use desktop access.', { setting: t('Private') })}</Text>
+          <Section inset={0} label={t('Desktop executor')}>
+            <Row label={t(providerLabel ?? 'Not checked')}
+              end={checking && canCheck ? <ActivityIndicator size="small" color={p.ink3} /> : undefined} />
+            {canCheck && !checking ? <Row label={t('Refresh')} onPress={() => void check()} /> : null}
+          </Section>
+          {system?.managedComputerHost === true ? <Section inset={0} label={system.permissionApp ?? t('Permissions')}>
+            <Row label={t('Accessibility')} value={permissionStatus(system.accessibility)} />
+            <Row label={t('Screen Recording')} value={permissionStatus(system.screenRecording)} />
+            {!unlocked ? <Row label={t('No unlocked graphical session')} /> : null}
+            {unlocked && (!system.accessibility || !system.screenRecording)
+              ? <Row label={t('Grant system permissions in Godbot Web on the Mac.')} /> : null}
+          </Section> : null}
+          {apps.length > 0 ? <Section inset={0} label={t('Allowed apps')}>
+            {apps.map(([appKey, app]) => <Row key={appKey} label={app.name ?? appKey}
+              value={writable ? t('Revoke') : undefined} disabled={saving}
+              onPress={writable ? () => void change('computer-revoke-app', { appKey }) : undefined} />)}
+          </Section> : null}
+        </>}
+      </ScrollView>
+    </Screen>
+  )
+}
 
 function DetailIdentity({ bot, writable, save }: {
   bot: Bot; writable: boolean; save: (patch: Record<string, unknown>) => Promise<boolean>
