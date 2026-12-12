@@ -2,6 +2,11 @@
 // Japanese (ja) localization for Godbot client and DSH settings namespaces.
 
 export const JA = {
+  "Send a message to begin.": "メッセージを送信して始めましょう。",
+  "Send a message or type / for commands.": "メッセージを送信するか、/ でコマンドを表示します。",
+  "Set or view this Bot conversation’s goal": "この会話の目標を設定または確認",
+  "Only session details are available for this imported agent.": "このインポート済みエージェントではセッション情報のみ表示できます。",
+  "Copy failed. Select the text to copy it.": "コピーできませんでした。テキストを選択してコピーしてください。",
   'The agent took too long to respond.': 'エージェントの応答がタイムアウトしました。',
   'Waiting for {tool} to finish': '{tool} の完了を待っています',
   'The reply is taking longer than usual.': '応答に通常より時間がかかっています。',

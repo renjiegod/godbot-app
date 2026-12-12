@@ -2,6 +2,11 @@
 // Korean (ko) localization for Godbot client and DSH settings namespaces.
 
 export const KO = {
+  "Send a message to begin.": "메시지를 보내 대화를 시작하세요.",
+  "Send a message or type / for commands.": "메시지를 보내거나 / 를 입력해 명령어를 확인하세요.",
+  "Set or view this Bot conversation’s goal": "이 대화의 목표 설정 또는 확인",
+  "Only session details are available for this imported agent.": "가져온 에이전트는 세션 정보만 볼 수 있습니다.",
+  "Copy failed. Select the text to copy it.": "복사하지 못했습니다. 텍스트를 선택해 복사하세요.",
   'The agent took too long to respond.': '에이전트 응답 시간이 초과되었습니다.',
   'Waiting for {tool} to finish': '{tool} 완료 대기 중',
   'The reply is taking longer than usual.': '응답이 평소보다 오래 걸리고 있습니다.',

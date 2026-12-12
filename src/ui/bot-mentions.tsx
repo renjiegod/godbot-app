@@ -21,6 +21,14 @@ export function useBotMentions(text: string, setText: (value: string, inserted?:
   const address = menu && selection.start === selection.end ? mentionAddress(text, selection.start, bots) : null
   const options: MentionBot[] = disabled ? empty : menu === 'button' ? bots : address?.options ?? empty
 
+  function placeCaret(cursor: number) {
+    const position = { start: cursor, end: cursor }
+    setSelection(position)
+    setPlacement(position)
+    setMenu(null)
+    requestAnimationFrame(() => input.current?.focus())
+  }
+
   function choose(bot: MentionBot) {
     const range = address ?? selection
     const before = text.slice(0, range.start)
@@ -31,16 +39,13 @@ export function useBotMentions(text: string, setText: (value: string, inserted?:
     const cursor = next.cursor + prefix.length
     const inserted = bot.target ? { start: range.start + prefix.length, end: cursor - 1, label, target: bot.target } : undefined
     setText(before + prefix + next.body.slice(range.start), inserted)
-    const position = { start: cursor, end: cursor }
-    setSelection(position)
-    setPlacement(position)
-    setMenu(null)
-    requestAnimationFrame(() => input.current?.focus())
+    placeCaret(cursor)
   }
 
+  const query = !disabled && menu === 'typing' && selection.start === selection.end ? mentionQuery(text, selection.start) : null
   return {
-    options, choose,
-    searching: !disabled && menu === 'typing' && selection.start === selection.end && mentionQuery(text, selection.start) !== null,
+    options, choose, placeCaret, query,
+    searching: query !== null,
     toggle: () => setMenu(menu === 'button' ? null : 'button'),
     close: () => setMenu(null),
     inputProps: {

@@ -15,6 +15,10 @@ import {
 export const NAMESPACE = 'godbot'
 
 const ZH = {
+  "Send a message to begin.": "发送第一条消息，开始对话。",
+  "Send a message or type / for commands.": "发消息或输入 / 查看命令。",
+  "Set or view this Bot conversation’s goal": "设置或查看本次对话的目标",
+  "Only session details are available for this imported agent.": "此导入的 Agent 仅提供会话信息。",
   'Text': '文字',
   'Uploading…': '正在上传…',
   'Uploaded': '已上传',
@@ -3263,8 +3267,10 @@ export const dateLocale = () => DATE_LOCALES[resolveLangKey(language())] ?? 'en-
 let labels = null
 export function mdLabels() {
   const [copyLabel, copiedLabel, footnotes] = [t('Copy'), t('Copied'), t('Footnotes')]
-  if (labels?.code.copyLabel !== copyLabel || labels.code.copiedLabel !== copiedLabel || labels.footnotes !== footnotes) {
-    labels = { code: { copyLabel, copiedLabel }, footnotes }
+  const failedLabel = t('Copy failed. Select the text to copy it.')
+  if (labels?.code.copyLabel !== copyLabel || labels.code.copiedLabel !== copiedLabel ||
+      labels.code.failedLabel !== failedLabel || labels.footnotes !== footnotes) {
+    labels = { code: { copyLabel, copiedLabel, failedLabel }, footnotes }
   }
   return labels
 }
