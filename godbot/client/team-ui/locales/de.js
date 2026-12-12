@@ -2,6 +2,11 @@
 // German (de) localization for Godbot client and DSH settings namespaces.
 
 export const DE = {
+  "Send a message to begin.": "Sende eine Nachricht, um zu beginnen.",
+  "Send a message or type / for commands.": "Sende eine Nachricht oder gib / für Befehle ein.",
+  "Set or view this Bot conversation’s goal": "Ziel dieser Unterhaltung festlegen oder ansehen",
+  "Only session details are available for this imported agent.": "Für diesen importierten Agenten sind nur Sitzungsdaten verfügbar.",
+  "Copy failed. Select the text to copy it.": "Kopieren fehlgeschlagen. Markiere den Text zum Kopieren.",
   'The agent took too long to respond.': 'Der Agent hat zu lange für eine Antwort gebraucht.',
   'Waiting for {tool} to finish': 'Warten auf den Abschluss von {tool}',
   'The reply is taking longer than usual.': 'Die Antwort dauert länger als üblich.',

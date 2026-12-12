@@ -1,5 +1,5 @@
 // Modified for Godbot. See THIRD_PARTY_NOTICES.
-import { workspaceTheme } from '../theme.js'
+import { darkTokens, lightTokens, workspaceTheme } from '../theme.js'
 import { ACCENT_INKS, INKS, isHex, luminance } from './inks.js'
 import { SHAPES, markupCache, maskCache } from './characters.js'
 import { createSource } from './sources.js'
@@ -33,8 +33,14 @@ const DARK_INK = '#141414'
 const accentInk = accent => ((luminance(accent) + 0.05) ** 2 > 1.05 * (luminance(DARK_INK) + 0.05) ? DARK_INK : '#ffffff')
 const rgba = (hex, alpha) => `rgba(${[1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16)).join(',')},${alpha})`
 export function themeVars(mode, dark, accent = mode.accent) {
+  const palette = dark ? darkTokens : lightTokens
+  const workspace = mode === (dark ? workspaceTheme.dark : workspaceTheme.light)
   return {
-    '--bt-ink': mode.text, '--bt-ink-2': rgba(mode.text, 0.6), '--bt-ink-3': rgba(mode.text, 0.36),
+    '--bt-ink': mode.text,
+    '--bt-ink-2': workspace ? palette['ink-2'] : rgba(mode.text, 0.74),
+    '--bt-ink-3': workspace ? palette['ink-3'] : rgba(mode.text, 0.6),
+    '--bt-danger': palette.danger,
+    '--bt-danger-soft': lightTokens['danger-soft'],
     '--bt-bubble': mode.bubble, '--bt-sidebar': `var(--bt-skin-sidebar, ${mode.sidebar})`,
     '--bt-main': `var(--bt-skin-main, ${mode.bg})`, '--bt-card': `var(--bt-skin-card, ${mode.card})`,
     '--bt-line': rgba(mode.text, 0.08), '--bt-line-2': rgba(mode.text, 0.15),

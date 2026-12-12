@@ -5,11 +5,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Bot, TeamState } from '../../connection.ts'
-import { editMentionDraft, mentionBots, mentionWireText, missingBotDirectory, readBotDirectory, type BotDirectory, type MentionDraft, type SelectedMention } from '../../team/mention-directory.ts'
+import { editMentionDraft, mentionBots, mentionWireText, missingBotDirectory, readBotDirectory, type BotDirectory, type SelectedMention } from '../../team/mention-directory.ts'
 import { BotMentionOptions, HighlightedBotInput, useBotMentions } from '../../ui/bot-mentions.tsx'
 import { t } from '../../ui/i18n.ts'
 import { ArrowUpIcon, ClockIcon, CloseIcon, PlusIcon, StopIcon } from '../../ui/icons.tsx'
 import { radius, shadow, type as typeScale, type Palette } from '../../ui/tokens.ts'
+import { addReference, chatDraft, keepChatDraft, type ConversationChoice, type MentionRange } from './conversation-references.ts'
+import { ReferenceChips, ReferenceEntry, ReferencePicker, type LoadReferences } from './reference-picker.tsx'
 import { CONVERSATION_INSET, CONVERSATION_WIDTH } from './layout.ts'
 import { composerSendMode, type ChatSendMode, type ChatSendTarget } from './send-mode.ts'
 
@@ -27,15 +29,19 @@ async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<Photo> {
   return { uri: out.uri, mediaType: 'image/jpeg', data: out.base64 ?? '' }
 }
 
-export function Composer({ name, conversation, running, canStop, canAttach, bots, everyone, localName, sections, loadDirectory, sendTarget, onSend, onStop, p }: {
+export function Composer({ draftKey, loadReferences, name, conversation, running, canStop, canAttach, bots, everyone, localName, sections, loadDirectory, sendTarget, onSend, onStop, p }: {
+  draftKey: string; loadReferences?: LoadReferences
   name: string; conversation: boolean; running: boolean; canStop: boolean; canAttach: boolean
   bots: Bot[]; everyone: boolean; localName: string; sections: TeamState['sections']; loadDirectory?: () => Promise<unknown>
   sendTarget?: ChatSendTarget
-  onSend: (text: string, photos: Photo[], delivery?: ChatSendMode) => Promise<void>; onStop: () => void; p: Palette
+  onSend: (text: string, photos: Photo[], references: ConversationChoice[], delivery?: ChatSendMode) => Promise<void>; onStop: () => void; p: Palette
 }) {
-  const [draft, setDraft] = useState<MentionDraft>({ text: '', selections: [] })
+  const [draft, setDraft] = useState(() => chatDraft(draftKey))
+  useEffect(() => { keepChatDraft(draftKey, draft) }, [draftKey, draft])
+  const [picker, setPicker] = useState<MentionRange | null>(null)
+  useEffect(() => { if (!loadReferences) setPicker(null) }, [loadReferences])
   const text = draft.text
-  const setText = (next: string, inserted?: SelectedMention) => setDraft(current => editMentionDraft(current, next, inserted))
+  const setText = (next: string, inserted?: SelectedMention) => setDraft(current => ({ ...editMentionDraft(current, next, inserted), references: current.references }))
   const [photos, setPhotos] = useState<Photo[]>([])
   const [preparing, setPreparing] = useState(false)
   const [pickError, setPickError] = useState<string | null>(null)
@@ -69,7 +75,8 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
   // hugging the keyboard.
   const insets = useSafeAreaInsets()
   const bottom = Math.max(insets.bottom, 10)
-  const ready = (text.trim() !== '' || photos.length > 0) && !preparing
+  const commandWithRefs = draft.references.length > 0 && /^\/[\p{L}\p{N}_:-]+(?:\s|$)/u.test(text.trimStart())
+  const ready = (text.trim() !== '' || photos.length > 0 || draft.references.length > 0) && !preparing && !commandWithRefs
   const delivery = composerSendMode(sendTarget, text, photos.length > 0)
   const showSendMode = ready && delivery !== undefined
   // The message shows in the chat at once; the composer is free for the next one.
@@ -78,8 +85,8 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
     const sending = photos
     mentions.close()
-    setDraft({ text: '', selections: [] }); setPhotos([])
-    void onSend(mentionWireText(draft).trim(), sending, mode)
+    setDraft({ text: '', selections: [], references: [] }); setPhotos([])
+    void onSend(mentionWireText(draft).trim(), sending, draft.references, mode)
   }
   const pick = async () => {
     setPickError(null)
@@ -113,7 +120,7 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
       <ClockIcon size={16} color={p.ink2} /><Text style={[typeScale.caption, { color: p.ink2 }]}>{t('Queue')}</Text>
     </Pressable>
   ) : null
-  const primary = running && canStop && !ready
+  const primary = running && canStop && !ready && !commandWithRefs
     ? <Pressable accessibilityRole="button" accessibilityLabel={t('Stop')} onPress={onStop} hitSlop={6}
         style={[styles.send, { backgroundColor: p.accent }]}>
         <StopIcon size={14} />
@@ -130,6 +137,21 @@ export function Composer({ name, conversation, running, canStop, canAttach, bots
       {pickError !== null ? <Text style={[typeScale.small, { color: p.danger, textAlign: 'center', marginBottom: 4 }]}>{pickError}</Text> : null}
       <View style={[conversation ? styles.conversationCard : [styles.card, { borderRadius: multi ? radius.composerLong : radius.composer }],
         { backgroundColor: p.card, borderColor: conversation && focused ? p.accent : p.line2 }]}>
+        {commandWithRefs && <Text accessibilityRole="alert" style={[typeScale.small, { color: p.ink2 }]}>
+          {t('Remove references before sending a command.')}
+        </Text>}
+        {draft.references.length > 0 && <ReferenceChips references={draft.references} p={p}
+          remove={choice => setDraft(current => ({ ...current, references: current.references.filter(item => item !== choice) }))} />}
+        {mentions.query && loadReferences && <ReferenceEntry count={draft.references.length} p={p}
+          open={() => setPicker(mentions.query)} />}
+        {picker && loadReferences && <ReferencePicker initialQuery={text.slice(picker.start + 1, picker.end)}
+          load={loadReferences} selected={draft.references} p={p}
+          choose={choice => {
+            setDraft(current => addReference(current, picker, choice))
+            setPicker(null)
+            mentions.placeCaret(picker.start)
+          }}
+          close={() => { setPicker(null); mentions.placeCaret(picker.end) }} />}
         <BotMentionOptions bots={mentions.options} choose={mentions.choose} />
         {mentions.searching && loadDirectory && directoryStatus === 'loading' && <Text accessibilityLiveRegion="polite" style={[typeScale.caption, { color: p.ink2 }]}>{t('Finding Bots on other computers…')}</Text>}
         {mentions.searching && loadDirectory && directoryStatus === 'failed' && <Text accessibilityLiveRegion="polite" style={[typeScale.caption, { color: p.ink2 }]}>{t('Could not load Bots on other computers.')}</Text>}
