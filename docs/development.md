@@ -1,5 +1,10 @@
 # Godbot for Android development
 
+> [!IMPORTANT]
+> New development and releases use [godbot/app](https://github.com/renjiegod/godbot/tree/main/app).
+> Follow the [current development guide](https://github.com/renjiegod/godbot/blob/main/app/docs/development.md).
+> This page describes the historical standalone checkout.
+
 [Install and pair](../README.md) · [简体中文](../README.zh-CN.md)
 
 ## Build from source

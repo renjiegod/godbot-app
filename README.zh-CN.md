@@ -1,3 +1,9 @@
+> [!IMPORTANT]
+> [**Godbot Android 已迁入主仓**](https://github.com/renjiegod/godbot/blob/main/app/README.zh-CN.md)。电脑端、Web 和 Android 现在共用 [renjiegod/godbot](https://github.com/renjiegod/godbot)。
+> [下载稳定版 APK](https://123.57.160.164/download/latest) · [开发指南](https://github.com/renjiegod/godbot/blob/main/CONTRIBUTING.md#中文) · [反馈问题](https://github.com/renjiegod/godbot/issues) · [历史版本](https://github.com/renjiegod/godbot-app/releases)
+>
+> 原有安装可继续通过配对中继检查更新，无需重新配对。下文保留为旧版参考。
+
 <div align="center">
 
 <img src="assets/godbot-icon.svg" width="80" alt="">
@@ -10,12 +16,12 @@
 用手机继续对话、审批命令，或请 Claude Code 复核失败记录。</p>
 
 <p>
-  <a href="https://github.com/renjiegod/godbot-app/releases/latest"><img alt="最新 APK 版本" src="https://img.shields.io/github/v/release/renjiegod/godbot-app?label=APK&amp;color=007782"></a>
+  <a href="https://123.57.160.164/download/latest"><img alt="最新 APK 版本" src="https://img.shields.io/badge/APK-stable-007782"></a>
   <a href="#安装与配对"><img alt="Android 7.0+，ARM64" src="https://img.shields.io/badge/Android-7.0%2B%20%C2%B7%20ARM64-28764e"></a>
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache%202.0-385b88"></a>
 </p>
 
-<p><strong><a href="https://github.com/renjiegod/godbot-app/releases/latest">下载 APK</a></strong> · <a href="#安装与配对">配对</a> · <a href="https://github.com/renjiegod/godbot#快速开始">电脑端</a> · <a href="README.md">English</a></p>
+<p><strong><a href="https://123.57.160.164/download/latest">下载 APK</a></strong> · <a href="#安装与配对">配对</a> · <a href="https://github.com/renjiegod/godbot#快速开始">电脑端</a> · <a href="README.md">English</a></p>
 
 <p>
   <a href="docs/screenshots/team-zh.png"><img src="docs/screenshots/team-zh.png" width="30%" alt="团队侧栏显示正在工作的 Bot 和等待回复的请求"></a>
@@ -30,7 +36,7 @@
 ## 安装与配对
 
 1. **准备电脑。** [安装 Godbot 工作台][workbench]，在这台电脑上安装并登录要用的本地 Agent。运行任务时请让电脑保持在线。
-2. **安装手机端。** 在[最新版本][apk]的 **Assets** 里选择 `godbot-<version>.apk`。打开文件，按系统提示允许从该来源安装。正式包适用于 Android 7.0 及以上的 ARM64 设备。
+2. **安装手机端。** [下载稳定版 APK][apk]。打开文件，按系统提示允许从该来源安装。正式包适用于 Android 7.0 及以上的 ARM64 设备。
 3. **登录同一账号。** 在电脑网页侧栏底部打开 **账户 → 中继账号**，注册或登录。手机欢迎页点 **登录中继账号**，使用同一中继的同一账号。如果中继支持 **使用 GitHub 登录**，两端请选择同一个 GitHub 账号。
 4. **新建 Bot。** 在 **手机工作台** 点 **新建 Bot**，输入名字，选择运行电脑和本地 Agent。可以使用 CLI 默认模型，也可以选择该 Agent 的具体模型。电脑执行权限默认选择「工作区内修改」，也可以在首次运行前选择「仅可查看」或「完全权限」。实际限制取决于本地 Agent 的权限支持。创建成功后直接进入私聊。
 
@@ -118,14 +124,14 @@ npm ci
 npm run android
 ```
 
-[开发指南](docs/development.md)介绍了演示构建、测试、签名和共享文件同步。[反馈问题][issues]时，请附上 Android 系统、App 和电脑端的版本，隐去配对链接和凭据。
+[开发指南](https://github.com/renjiegod/godbot/blob/main/app/docs/development.md)介绍了演示构建、测试、签名和共享文件同步。[反馈问题][issues]时，请附上 Android 系统、App 和电脑端的版本，隐去配对链接和凭据。
 
 ## 许可证与来源
 
 Godbot Android 基于 DS Bot 手机端开发，采用 [Apache 2.0](LICENSE) 许可证。第三方许可和来源见 [NOTICE](NOTICE)。早期文档参考了 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go)。
 
-[apk]: https://github.com/renjiegod/godbot-app/releases/latest
+[apk]: https://123.57.160.164/download/latest
 [workbench]: https://github.com/renjiegod/godbot#快速开始
 [remote]: https://github.com/renjiegod/godbot/blob/main/docs/go-rewrite/computer-cluster.md#request-a-terminal-or-desktop-from-a-workbench
 [computer]: https://github.com/renjiegod/godbot/tree/main/computer-host
-[issues]: https://github.com/renjiegod/godbot-app/issues
+[issues]: https://github.com/renjiegod/godbot/issues
