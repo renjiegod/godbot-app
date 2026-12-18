@@ -1,3 +1,9 @@
+> [!IMPORTANT]
+> [**Godbot for Android has moved**](https://github.com/renjiegod/godbot/blob/main/app/README.md). Desktop, Web and Android now share [renjiegod/godbot](https://github.com/renjiegod/godbot).
+> [Get the stable APK](https://123.57.160.164/download/latest) · [Contribute](https://github.com/renjiegod/godbot/blob/main/CONTRIBUTING.md) · [Report an issue](https://github.com/renjiegod/godbot/issues) · [Historical releases](https://github.com/renjiegod/godbot-app/releases)
+>
+> Existing installations still check the paired relay for updates. Keep your current pairing. The guide below covers the standalone repository.
+
 <div align="center">
 
 <img src="assets/godbot-icon.svg" width="80" alt="">
@@ -10,12 +16,12 @@
 Pick up the same chat, approve a command, or ask Claude Code for a second opinion.</p>
 
 <p>
-  <a href="https://github.com/renjiegod/godbot-app/releases/latest"><img alt="Latest APK release" src="https://img.shields.io/github/v/release/renjiegod/godbot-app?label=APK&amp;color=007782"></a>
+  <a href="https://123.57.160.164/download/latest"><img alt="Latest APK release" src="https://img.shields.io/badge/APK-stable-007782"></a>
   <a href="#install-and-pair"><img alt="Android 7.0+ on ARM64" src="https://img.shields.io/badge/Android-7.0%2B%20%C2%B7%20ARM64-28764e"></a>
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache%202.0-385b88"></a>
 </p>
 
-<p><strong><a href="https://github.com/renjiegod/godbot-app/releases/latest">Get APK</a></strong> · <a href="#install-and-pair">Pair</a> · <a href="https://github.com/renjiegod/godbot/blob/main/README.en.md#quick-start">Workbench</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p><strong><a href="https://123.57.160.164/download/latest">Get APK</a></strong> · <a href="#install-and-pair">Pair</a> · <a href="https://github.com/renjiegod/godbot/blob/main/README.md#quick-start">Workbench</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p>
   <a href="docs/screenshots/team.png"><img src="docs/screenshots/team.png" width="30%" alt="The team drawer shows which Bots are running or waiting for you"></a>
@@ -30,7 +36,7 @@ Pick up the same chat, approve a command, or ask Claude Code for a second opinio
 ## Install and pair
 
 1. **On your computer**, [set up the Godbot workbench][workbench] and sign in to the local Agent you want to use. Leave Godbot running. Your agents use the tools and files on that computer.
-2. **On Android**, open [the latest release][apk] and choose `godbot-<version>.apk` under **Assets**. Open it and allow installation if prompted. The APK requires Android 7.0 or later on ARM64.
+2. **On Android**, [download the stable APK][apk]. Open it and allow installation if prompted. The APK requires Android 7.0 or later on ARM64.
 3. **Sign in on both devices.** In the Web sidebar, open **Account → Relay account**. On the phone, tap **Sign in to relay account**. Use the same account on the same relay. If the relay offers **Sign in with GitHub**, use the same GitHub account on both devices.
 4. **Create a Bot.** Open **Mobile workbench → Create new Bot**, name it and choose a computer and a local Agent. Keep the CLI default or pick one of the Agent’s models. Computer permissions start at **Workspace**. Choose **Read only** or **Full access** before creation if needed. Enforcement depends on the local Agent. The private chat opens after the computer confirms creation.
 
@@ -122,14 +128,14 @@ npm ci
 npm run android
 ```
 
-See the [development guide](docs/development.md) for demo builds, testing, signing, and shared sources. [Report a problem][issues] with the Android, app, and workbench versions. Omit pairing links and credentials.
+See the [development guide](https://github.com/renjiegod/godbot/blob/main/app/docs/development.md) for demo builds, testing, signing, and shared sources. [Report a problem][issues] with the Android, app, and workbench versions. Omit pairing links and credentials.
 
 ## License and credits
 
 Godbot for Android is based on the DS Bot phone app and licensed under [Apache 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and third-party licenses. [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) was a reference for the original documentation.
 
-[apk]: https://github.com/renjiegod/godbot-app/releases/latest
-[workbench]: https://github.com/renjiegod/godbot/blob/main/README.en.md#quick-start
+[apk]: https://123.57.160.164/download/latest
+[workbench]: https://github.com/renjiegod/godbot/blob/main/README.md#quick-start
 [remote]: https://github.com/renjiegod/godbot/blob/main/docs/go-rewrite/computer-cluster.md#request-a-terminal-or-desktop-from-a-workbench
 [computer]: https://github.com/renjiegod/godbot/tree/main/computer-host
-[issues]: https://github.com/renjiegod/godbot-app/issues
+[issues]: https://github.com/renjiegod/godbot/issues
